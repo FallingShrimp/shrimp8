@@ -79,7 +79,7 @@ class Transform:
 
     @staticmethod
     def rotate(deg):
-        a = radians(-deg)
+        a = radians(deg)
         c, s = cos(a), sin(a)
         return [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 
@@ -107,7 +107,7 @@ class Transform:
             angle = atan2(M[1][0] / sx, M[0][0] / sx)
         else:
             angle = atan2(M[1][1] / sy, -M[0][1] / sy)
-        return pos, -degrees(angle), Vec2(sx, sy)
+        return pos, degrees(angle), Vec2(sx, sy)
 
     @staticmethod
     def invRigid(M):
@@ -587,11 +587,29 @@ class Shrimp8:
 
     def redraw(self):
         self.screen.driver.fill(0)
-        if self.scene is None:
+        if self.scene is None or self.scene.camera is None:
             return
+        camPos, camRot, camScale = self.scene.camera.getGlobalTransform()
+        flip = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]
+        view = Transform.matMul(
+            Transform.translate(
+                self.screen.screenSize.x / 2,
+                self.screen.screenSize.y / 2,
+            ),
+            Transform.matMul(
+                flip,
+                Transform.matMul(
+                    Transform.scale(camScale.x, camScale.y),
+                    Transform.matMul(
+                        Transform.rotate(-camRot),
+                        Transform.translate(-camPos.x, -camPos.y),
+                    ),
+                ),
+            ),
+        )
         for node in self.scene.root.walk(True):
             pos, rot, scale = node.getGlobalTransform()
-            base = Transform.matMul(
+            world = Transform.matMul(
                 Transform.matMul(
                     Transform.translate(pos.x, pos.y),
                     Transform.rotate(rot),
@@ -602,9 +620,16 @@ class Shrimp8:
                 if drawCall is None:
                     continue
                 texture, origin = drawCall
-                matrix, offset = Transform.transformGrid(
-                    texture.points(),
-                    Transform.matMul(base, Transform.translate(-origin.x, -origin.y)),
+                M = Transform.matMul(
+                    view,
+                    Transform.matMul(
+                        world,
+                        Transform.matMul(
+                            flip,
+                            Transform.translate(-origin.x, -origin.y),
+                        ),
+                    ),
                 )
+                matrix, offset = Transform.transformGrid(texture.points(), M)
                 self.screen.drawTexture(Vec2(*offset), MatrixTexture(matrix))
         self.screen.driver.redraw()
