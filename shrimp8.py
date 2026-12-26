@@ -18,7 +18,7 @@ try:
 except ImportError:
     pass
 
-from math import atan2, cos, sin, sqrt
+from math import atan2, ceil, cos, floor, sin, sqrt
 
 Matrix2 = list[list[int]]
 DrawCall = tuple["BaseTexture", "Vec2"]
@@ -133,8 +133,8 @@ class Transform:
         corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
         xs = [m00 * x + m01 * y + m02 for x, y in corners]
         ys = [m10 * x + m11 * y + m12 for x, y in corners]
-        minX, maxX = int(min(xs)) - 1, int(max(xs)) + 1
-        minY, maxY = int(min(ys)) - 1, int(max(ys)) + 1
+        minX, maxX = floor(min(xs)) - 1, ceil(max(xs)) + 1
+        minY, maxY = floor(min(ys)) - 1, ceil(max(ys)) + 1
         newW = maxX - minX + 1
         newH = maxY - minY + 1
         ox, oy = -minX, -minY
@@ -143,8 +143,8 @@ class Transform:
             for x in range(newW):
                 sx = a00 * (x - ox) + a01 * (y - oy) + a02
                 sy = a10 * (x - ox) + a11 * (y - oy) + a12
-                ix = int(sx + 0.5) if sx >= 0 else int(sx - 0.5)
-                iy = int(sy + 0.5) if sy >= 0 else int(sy - 0.5)
+                ix = floor(sx + 0.5)
+                iy = floor(sy + 0.5)
                 if 0 <= ix < w and 0 <= iy < h:
                     out[y][x] = grid[iy][ix]
         return out, (ox, oy)

@@ -1,6 +1,8 @@
 import asyncio
 import os
+import random
 import sys
+from math import pi
 
 import pygame
 
@@ -34,7 +36,7 @@ class PlayerComponent(BaseComponent):
 
     def tick(self, delta: float):
         direct = engine.input.getVector("mu", "md", "ml", "mr")
-        self.node.position += direct * delta * 100
+        self.node.position += direct * delta * 25
         if len(direct) > 0:
             self.node.rotation = direct.angle()
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
@@ -60,9 +62,16 @@ class PlayerComponent(BaseComponent):
 
 class DropletComponent(BaseComponent):
     def tick(self, delta: float):
-        self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 20
+        self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 50
         if abs(self.node.position.x) > 100 or abs(self.node.position.y) > 100:
             self.node.free()
+
+
+class EnemyComponent(BaseComponent):
+    def tick(self, delta: float):
+        self.node.position += (
+            (player.position - self.node.position).normalized() * delta * 10
+        )
 
 
 world = Node()
@@ -77,6 +86,23 @@ player = (
 )
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
+for i in range(10):
+    world.addChild(
+        Node()
+        .addComponent(
+            InitComponent(
+                position=Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 100,
+                rotation=0,
+                scale=Vec2(1, 1),
+            )
+        )
+        .addComponent(
+            SpriteComponent(
+                texture=MatrixTexture.loadFile("example/assets/enemy.txt", "*")
+            )
+        )
+        .addComponent(EnemyComponent())
+    )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
     input=Input(
