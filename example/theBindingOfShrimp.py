@@ -2,11 +2,12 @@ import asyncio
 import os
 import random
 import sys
+
+sys.path.append(os.getcwd())
 from math import pi
 
 import pygame
-
-sys.path.append(os.getcwd())
+from textures import TEXTURE_DROPLET, TEXTURE_ENEMY, TEXTURE_PLAYER
 
 from drivers.input.pygame import TYPE_STATE, SimulatorInput, trigger
 from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
@@ -14,9 +15,9 @@ from shrimp8 import (
     BaseComponent,
     CameraComponent,
     ClockFlag,
+    ColliderComponent,
     InitComponent,
     Input,
-    MatrixTexture,
     Node,
     SceneTree,
     Screen,
@@ -42,13 +43,7 @@ class PlayerComponent(BaseComponent):
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
             world.addChild(
                 Node()
-                .addComponent(
-                    SpriteComponent(
-                        texture=MatrixTexture.loadFile(
-                            "example/assets/droplet.txt", "*"
-                        )
-                    )
-                )
+                .addComponent(SpriteComponent(TEXTURE_DROPLET))
                 .addComponent(
                     InitComponent(
                         position=player.position,
@@ -69,20 +64,17 @@ class DropletComponent(BaseComponent):
 
 class EnemyComponent(BaseComponent):
     def tick(self, delta: float):
-        self.node.position += (
-            (player.position - self.node.position).normalized() * delta * 10
-        )
+        for component in self.node.components:
+            if isinstance(component, ColliderComponent):
+                component.move(
+                    (player.position - self.node.position).normalized() * delta * 10
+                )
+                break
 
 
 world = Node()
 player = (
-    Node()
-    .addComponent(
-        SpriteComponent(
-            texture=MatrixTexture.loadFile("example/assets/shrimp.txt", "*")
-        )
-    )
-    .addComponent(PlayerComponent())
+    Node().addComponent(SpriteComponent(TEXTURE_PLAYER)).addComponent(PlayerComponent())
 )
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
@@ -96,12 +88,9 @@ for i in range(10):
                 scale=Vec2(1, 1),
             )
         )
-        .addComponent(
-            SpriteComponent(
-                texture=MatrixTexture.loadFile("example/assets/enemy.txt", "*")
-            )
-        )
+        .addComponent(SpriteComponent(TEXTURE_ENEMY))
         .addComponent(EnemyComponent())
+        .addComponent(ColliderComponent(TEXTURE_ENEMY))
     )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),

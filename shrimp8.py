@@ -545,6 +545,156 @@ class InitComponent(BaseComponent):
         self.node.scale = self.scl
 
 
+class ColliderComponent(BaseComponent):
+    class Collision:
+        # 碰撞的节点
+        node: Node
+        # 上面的那个节点的ColliderComponent
+        component: "ColliderComponent"
+        # 相交区域，尺寸与这个节点的shape相同，内容这个节点的shape的蒙版，与上面的node相交的区域为1，未相交为0
+        overlapped: MatrixTexture
+
+    def __init__(self, shape: BaseTexture, physical: bool = True) -> None:
+        super().__init__()
+        self.shape = shape  # 有体积的区域，有体积为1，无体积为0
+        # 是否会阻碍其他ColliderComponent的运动，是否会阻碍自身节点的运动（这个ColliderComponent是一个区域还是一个实体？）
+        self.physical = physical
+        # 当碰撞发生时 emit(Collision)
+        self.onCollide = EventSubscriber()
+
+    @staticmethod
+    def makeWorldMatrix(node: Node):
+        pos, rot, scale = node.getGlobalTransform()
+        return Transform.matMul(
+            Transform.matMul(
+                Transform.translate(pos.x, pos.y),
+                Transform.rotate(rot),
+            ),
+            Transform.scale(scale.x, scale.y),
+        )
+
+    @staticmethod
+    def makeCollision(
+        node: Node,
+        component: "ColliderComponent",
+        overlapped: MatrixTexture,
+    ) -> "ColliderComponent.Collision":
+        collision = ColliderComponent.Collision()
+        collision.node = node
+        collision.component = component
+        collision.overlapped = overlapped
+        return collision
+
+    @staticmethod
+    def computeOverlap(
+        source: "ColliderComponent",
+        target: "ColliderComponent",
+    ) -> "Matrix2 | None":
+        sourceRows = source.shape.points()
+        targetRows = target.shape.points()
+        if not sourceRows or not targetRows:
+            return None
+        sourceHeight = len(sourceRows)
+        sourceWidth = max(len(row) for row in sourceRows)
+        targetHeight = len(targetRows)
+        targetWidth = max(len(row) for row in targetRows)
+        if sourceWidth == 0 or targetWidth == 0:
+            return None
+        sourceMatrix = ColliderComponent.makeWorldMatrix(source.node)
+        targetMatrix = Transform.matInv(ColliderComponent.makeWorldMatrix(target.node))
+        mask = [[0] * sourceWidth for idx in range(sourceHeight)]
+        hit = False
+        for rowIndex in range(sourceHeight):
+            row = sourceRows[rowIndex]
+            for colIndex in range(len(row)):
+                if not row[colIndex]:
+                    continue
+                localX = colIndex + 0.5 - sourceWidth / 2
+                localY = sourceHeight / 2 - (rowIndex + 0.5)
+                worldX = (
+                    sourceMatrix[0][0] * localX
+                    + sourceMatrix[0][1] * localY
+                    + sourceMatrix[0][2]
+                )
+                worldY = (
+                    sourceMatrix[1][0] * localX
+                    + sourceMatrix[1][1] * localY
+                    + sourceMatrix[1][2]
+                )
+                targetX = (
+                    targetMatrix[0][0] * worldX
+                    + targetMatrix[0][1] * worldY
+                    + targetMatrix[0][2]
+                )
+                targetY = (
+                    targetMatrix[1][0] * worldX
+                    + targetMatrix[1][1] * worldY
+                    + targetMatrix[1][2]
+                )
+                pixelX = floor(targetX + targetWidth / 2)
+                pixelY = floor(-targetY + targetHeight / 2)
+                if (
+                    0 <= pixelX < targetWidth
+                    and 0 <= pixelY < targetHeight
+                    and pixelX < len(targetRows[pixelY])
+                    and targetRows[pixelY][pixelX]
+                ):
+                    mask[rowIndex][colIndex] = 1
+                    hit = True
+        return mask if hit else None
+
+    def getCollisions(self) -> "list[ColliderComponent.Collision]":
+        tree = self.node.seekTree()
+        if tree is None:
+            return []
+        collisions = []
+        for node in tree.root.walk(True):
+            if node is self.node:
+                continue
+            for component in node.components:
+                if not isinstance(component, ColliderComponent):
+                    continue
+                mask = ColliderComponent.computeOverlap(self, component)
+                if mask is not None:
+                    collisions.append(
+                        ColliderComponent.makeCollision(
+                            node, component, MatrixTexture(mask)
+                        )
+                    )
+        return collisions
+
+    def emitCollision(self, collision: "ColliderComponent.Collision"):
+        self.onCollide.emit(collision)
+        other = collision.component
+        otherMask = ColliderComponent.computeOverlap(other, self)
+        if otherMask is not None:
+            other.onCollide.emit(
+                ColliderComponent.makeCollision(
+                    self.node, self, MatrixTexture(otherMask)
+                )
+            )
+
+    def move(self, offset: Vec2) -> "ColliderComponent.Collision | None":
+        oldPosition = Vec2(self.node.position.x, self.node.position.y)
+        self.node.position = self.node.position + offset
+        collisions = self.getCollisions()
+        blocked = None
+        if self.physical:
+            for collision in collisions:
+                if collision.component.physical:
+                    blocked = collision
+                    break
+        if blocked is not None:
+            self.node.position = oldPosition
+            self.emitCollision(blocked)
+            return blocked
+        if collisions:
+            for collision in collisions:
+                self.emitCollision(collision)
+            return collisions[0]
+        return None
+
+
 class ScreenDriver(FrameBuffer):
     def getFrameHead(self) -> "Any":
         pass
