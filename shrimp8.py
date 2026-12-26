@@ -328,7 +328,7 @@ class Node:
         self.prepared = False
         self.components: list[BaseComponent] = []
         self.position = Vec2(0, 0)
-        self.rotation = 0
+        self.rotation: float = 0.0
         self.scale = Vec2(1, 1)
 
         @self.onAddChild.subscribe
@@ -523,7 +523,7 @@ class Input:
         return Vec2(
             int(self.actions[right].pressed) - int(self.actions[left].pressed),
             int(self.actions[up].pressed) - int(self.actions[down].pressed),
-        )
+        ).normalized()
 
 
 class SceneTree:
@@ -579,11 +579,11 @@ class Shrimp8:
             )
         while self.running:
             self.redraw()
-            drawDelta: float = diff(stamp(), self.lastFrameTick) / 1000000
+            drawDelta: float = diff(self.lastFrameTick, stamp()) / 1000000
             await asyncio.sleep(max(0, 1.0 / self.screen.tickRate - drawDelta))
             self.onFrameHead.emit(self, self.screen.driver.getFrameHead())
             if not self.paused:
-                delta: float = diff(stamp(), self.lastFrameTick) / 1000000
+                delta: float = diff(self.lastFrameTick, stamp()) / 1000000
                 self.tick(delta)
                 if self.scene is not None:
                     self.scene.timeElapsed += delta

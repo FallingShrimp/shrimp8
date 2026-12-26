@@ -26,9 +26,9 @@ class MoveComponent(BaseComponent):
         print("hello world")
 
     def tick(self, delta: float):
-        self.node.position += (
-            shrimp.input.getVector("mu", "md", "ml", "mr") * delta * 100
-        )
+        direct = shrimp.input.getVector("mu", "md", "ml", "mr")
+        self.node.position += direct * delta * 100
+        self.node.rotation = direct.angle()
 
 
 world = Node()
@@ -38,11 +38,11 @@ player = (
         SpriteComponent(
             texture=MatrixTexture(
                 matrix=[
-                    [1, 0, 0, 0, 0],
-                    [1, 1, 1, 0, 0],
-                    [1, 1, 1, 1, 1],
-                    [1, 1, 1, 0, 0],
-                    [1, 0, 0, 0, 0],
+                    [1, 0, 0, 0, 0, 0, 1],
+                    [1, 1, 1, 0, 0, 0, 1],
+                    [1, 1, 1, 1, 1, 0, 1],
+                    [1, 1, 1, 0, 0, 0, 1],
+                    [1, 0, 0, 0, 0, 0, 1],
                 ],
             ),
         )
