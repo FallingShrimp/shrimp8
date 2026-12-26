@@ -154,6 +154,10 @@ class Vec2:
     def zero(cls) -> "Vec2":
         return cls(0, 0)
 
+    @classmethod
+    def fromAngle(cls, rad: float) -> "Vec2":
+        return cls(cos(rad), sin(rad))
+
     def __add__(self, other: "Vec2") -> "Vec2":
         return Vec2(self.x + other.x, self.y + other.y)
 
@@ -274,14 +278,14 @@ else:
 
 class EventSubscriber:
     def __init__(self) -> None:
-        self.subs: list[Callable] = []
+        self.clients: list[Callable] = []
 
     def subscribe(self, cb):
-        self.subs.append(cb)
+        self.clients.append(cb)
         return self
 
     def emit(self, *data):
-        for sub in self.subs:
+        for sub in self.clients:
             sub(*data)
 
 
@@ -295,6 +299,10 @@ class BaseTexture:
         h = len(txt)
         return Vec2(w, h)
 
+    def __str__(self) -> str:
+        img = self.points()
+        return "\n".join("".join([" ", "*"][x] for x in line) for line in img)
+
 
 class MatrixTexture(BaseTexture):
     def __init__(self, matrix: Matrix2) -> None:
@@ -302,6 +310,17 @@ class MatrixTexture(BaseTexture):
 
     def points(self) -> Matrix2:
         return self.matrix
+
+    @staticmethod
+    def loadText(text: str, foreground: str) -> "MatrixTexture":
+        return MatrixTexture(
+            [[int(x == foreground) for x in line] for line in text.split()]
+        )
+
+    @staticmethod
+    def loadFile(fp: str, foreground: str) -> "MatrixTexture":
+        with open(fp, encoding="utf8") as f:
+            return MatrixTexture.loadText(f.read(), foreground)
 
 
 class BaseComponent:
@@ -454,6 +473,19 @@ class CameraComponent(BaseComponent):
         return self
 
 
+class InitComponent(BaseComponent):
+    def __init__(self, position: Vec2, rotation: float, scale: Vec2) -> None:
+        super().__init__()
+        self.pos = position
+        self.rot = rotation
+        self.scl = scale
+
+    def prepare(self):
+        self.node.position = self.pos
+        self.node.rotation = self.rot
+        self.node.scale = self.scl
+
+
 class ScreenDriver(FrameBuffer):
     def getFrameHead(self) -> "Any":
         pass
@@ -506,6 +538,8 @@ class Input:
     ) -> None:
         self.driver = driver
         self.actions = {k: InputAction() for k in actions}
+        self.onPress = EventSubscriber()
+        self.onRelease = EventSubscriber()
 
     def call(self, shrimp: "Shrimp8", *data):
         self.shrimp: Shrimp8 = shrimp
@@ -515,14 +549,19 @@ class Input:
             self.actions[action].pressed = pressed
             if pressed:
                 self.actions[action].onPress.emit(*extra)
+                self.onPress.emit(action, *extra)
             else:
                 self.actions[action].onRelease.emit(*extra)
+                self.onRelease.emit(action, *extra)
 
     def getVector(self, up: str, down: str, left: str, right: str):
         return Vec2(
             int(self.actions[right].pressed) - int(self.actions[left].pressed),
             int(self.actions[up].pressed) - int(self.actions[down].pressed),
         ).normalized()
+
+    def getAction(self, name: str):
+        return self.actions[name]
 
 
 class SceneTree:
