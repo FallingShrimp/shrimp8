@@ -16,6 +16,7 @@ from shrimp8 import (
     CameraComponent,
     ClockFlag,
     ColliderComponent,
+    EventSubscriber,
     InitComponent,
     Input,
     Node,
@@ -41,10 +42,11 @@ class PlayerComponent(BaseComponent):
     def tick(self, delta: float):
         direct = engine.input.getVector("mu", "md", "ml", "mr")
         self.node.position += direct * delta * 25
+        texture = self.node.findChild("texture")
+        if texture is None:
+            return
         if len(direct) > 0:
-            texture = self.node.findChild("texture")
-            if texture is not None:
-                texture.rotation = direct.angle()
+            texture.rotation = direct.angle()
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
             launcherHp = self.node.findComponent(HealthComponent)
             if isinstance(launcherHp, HealthComponent):
@@ -56,7 +58,7 @@ class PlayerComponent(BaseComponent):
                     .addComponent(
                         InitComponent(
                             position=player.position,
-                            rotation=player.rotation,
+                            rotation=texture.rotation,
                             scale=Vec2(1, 1),
                         )
                     )
@@ -72,6 +74,9 @@ class PlayerComponent(BaseComponent):
                         and targetHp.stance != launcherHp.stance
                     ):
                         targetHp.current -= droplet.dmg
+                        if targetHp.current <= 0:
+                            collision.node.free()
+                            onEnemyDie.emit(collision.node, self.node)
 
 
 class DropletComponent(BaseComponent):
@@ -102,15 +107,16 @@ class EnemyComponent(BaseComponent):
 
 
 class HealthComponent(BaseComponent):
-    def __init__(self, max: float, stance: int, oy: int = 10) -> None:
+    def __init__(self, max: float, stance: int, oy: int = 10, width: int = 10) -> None:
         super().__init__()
         self.oy = oy
+        self.width = width
         self.max = max
         self.stance = stance
         self.current = max
 
     def prepare(self):
-        self.hp = ProgressBarTexture()
+        self.hp = ProgressBarTexture(1, self.width)
         self.node.addChild(
             Node()
             .addComponent(
@@ -127,19 +133,21 @@ class HealthComponent(BaseComponent):
         self.hp.progress = self.current / self.max
 
 
+onEnemyDie = EventSubscriber()
+
 world = Node()
 player = (
     Node()
     .addChild(Node("texture").addComponent(SpriteComponent(TEXTURE_PLAYER)))
     .addComponent(PlayerComponent())
-    .addComponent(HealthComponent(100, STANCE_PLAYER))
+    .addComponent(HealthComponent(100, STANCE_PLAYER, 9))
 )
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
 enemySize = TEXTURE_ENEMY.getSize()
 minEnemyDistance = max(enemySize.x, enemySize.y) + 1
 spawnPositions = []
-while len(spawnPositions) < 2:
+while len(spawnPositions) < 1:
     candidate = Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
     valid = True
     for otherPosition in spawnPositions:
@@ -161,7 +169,7 @@ for startPos in spawnPositions:
         .addComponent(SpriteComponent(TEXTURE_ENEMY))
         .addComponent(EnemyComponent())
         .addComponent(ColliderComponent(TEXTURE_ENEMY))
-        .addComponent(HealthComponent(100, STANCE_ENEMY))
+        .addComponent(HealthComponent(50, STANCE_ENEMY, 8, 30))
     )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),

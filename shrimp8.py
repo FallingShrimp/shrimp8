@@ -104,6 +104,16 @@ class Transform:
         return [[float(sx), 0.0, 0.0], [0.0, float(sy), 0.0], [0.0, 0.0, 1.0]]
 
     @staticmethod
+    def trs(position, rotation, scale):
+        return Transform.matMul(
+            Transform.translate(position.x, position.y),
+            Transform.matMul(
+                Transform.rotate(rotation),
+                Transform.scale(scale.x, scale.y),
+            ),
+        )
+
+    @staticmethod
     def rotateAround(rad, cx, cy):
         T1 = Transform.translate(cx, cy)
         R = Transform.rotate(rad)
@@ -434,14 +444,8 @@ class Node:
         M = Transform.matIdentity()
         node: Node | SceneTree | None = self
         while isinstance(node, Node):
-            local = Transform.matMul(
-                Transform.matMul(
-                    Transform.translate(node.position.x, node.position.y),
-                    Transform.rotate(node.rotation),
-                ),
-                Transform.scale(node.scale.x, node.scale.y),
-            )
-            M = Transform.matMul(M, local)
+            local = Transform.trs(node.position, node.rotation, node.scale)
+            M = Transform.matMul(local, M)
             node = node.parent
         return Transform.decompose(M)
 
@@ -594,13 +598,7 @@ class ColliderComponent(BaseComponent):
     @staticmethod
     def makeWorldMatrix(node: Node):
         pos, rot, scale = node.getGlobalTransform()
-        return Transform.matMul(
-            Transform.matMul(
-                Transform.translate(pos.x, pos.y),
-                Transform.rotate(rot),
-            ),
-            Transform.scale(scale.x, scale.y),
-        )
+        return Transform.trs(pos, rot, scale)
 
     @staticmethod
     def makeCollision(
@@ -967,13 +965,7 @@ class Shrimp8:
         )
         for node in self.scene.root.walk(True):
             pos, rot, scale = node.getGlobalTransform()
-            world = Transform.matMul(
-                Transform.matMul(
-                    Transform.translate(pos.x, pos.y),
-                    Transform.rotate(rot),
-                ),
-                Transform.scale(scale.x, scale.y),
-            )
+            world = Transform.trs(pos, rot, scale)
             for drawCall in node.render(self.screen):
                 if drawCall is None:
                     continue
