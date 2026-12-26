@@ -4,7 +4,7 @@ import random
 import sys
 
 sys.path.append(os.getcwd())
-from math import pi
+from math import floor, pi, radians
 
 import pygame
 from textures import TEXTURE_DROPLET, TEXTURE_ENEMY, TEXTURE_PLAYER, ProgressBarTexture
@@ -41,8 +41,9 @@ class PlayerComponent(BaseComponent):
         self.attackClock = ClockFlag(0.5)
 
     def tick(self, delta: float):
+        self.attackClock.timeScale = 1.0 + atkSpeed
         direct = engine.input.getVector("mu", "md", "ml", "mr")
-        self.node.position += direct * delta * 25
+        self.node.position += direct * delta * (25 + speed)
         texture = self.node.findChild("texture")
         if texture is None:
             return
@@ -51,33 +52,41 @@ class PlayerComponent(BaseComponent):
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
             launcherHp = self.node.findComponent(HealthComponent)
             if isinstance(launcherHp, HealthComponent):
-                coll = ColliderComponent(TEXTURE_DROPLET, False)
-                droplet = DropletComponent(launcherHp)
-                world.addChild(
-                    Node()
-                    .addComponent(SpriteComponent(TEXTURE_DROPLET))
-                    .addComponent(
-                        InitComponent(
-                            position=player.position,
-                            rotation=texture.rotation,
-                            scale=Vec2(1, 1),
-                        )
-                    )
-                    .addComponent(droplet)
-                    .addComponent(coll)
+                count = floor(multiShot) + int(
+                    random.random() < multiShot - floor(multiShot)
                 )
+                for i in range(count):
+                    coll = ColliderComponent(TEXTURE_DROPLET, False)
+                    droplet = DropletComponent(launcherHp, 10 + atk)
+                    world.addChild(
+                        Node()
+                        .addComponent(SpriteComponent(TEXTURE_DROPLET))
+                        .addComponent(
+                            InitComponent(
+                                position=player.position,
+                                rotation=texture.rotation
+                                + random.uniform(-1, 1) * radians(5),
+                                scale=Vec2(1, 1),
+                            )
+                        )
+                        .addComponent(droplet)
+                        .addComponent(coll)
+                    )
 
-                @coll.onCollide.subscribe
-                def _(collision: ColliderComponent.Collision):
-                    targetHp = collision.node.findComponent(HealthComponent)
-                    if (
-                        isinstance(targetHp, HealthComponent)
-                        and targetHp.stance != launcherHp.stance
-                    ):
-                        targetHp.current -= droplet.dmg
-                        if targetHp.current <= 0:
-                            collision.node.free()
-                            onEnemyDie.emit(collision.node, self.node)
+                    @coll.onCollide.subscribe
+                    def _(collision: ColliderComponent.Collision):
+                        targetHp = collision.node.findComponent(HealthComponent)
+                        if (
+                            isinstance(targetHp, HealthComponent)
+                            and targetHp.stance != launcherHp.stance
+                        ):
+                            targetHp.current -= droplet.dmg * random.uniform(0.8, 1.2)
+                            if targetHp.current <= 0:
+                                collision.node.free()
+                                onEnemyDie.emit(collision.node, self.node)
+                            droplet.penetrate -= 1
+                            if droplet.penetrate <= 0:
+                                droplet.node.free()
 
 
 class DropletComponent(BaseComponent):
@@ -85,6 +94,7 @@ class DropletComponent(BaseComponent):
         super().__init__()
         self.launcher = launcher
         self.dmg = dmg
+        self.penetrate = 0
 
     def tick(self, delta: float):
         self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 50
@@ -144,10 +154,40 @@ class HealthComponent(BaseComponent):
 
     def tick(self, delta: float):
         self.hp.progress = self.current / self.max
-        self.txt.text = str(self.current)
+        self.txt.text = f"{self.current:.0f}"
 
 
 onEnemyDie = EventSubscriber()
+
+
+@onEnemyDie.subscribe
+async def _(enemy: Node, killer: Node):
+    global atk, atkSpeed, speed, multiShot
+    if engine.scene and len([*engine.scene.getNodesInGroup("enemy")]) == 0:
+        reward = random.randint(0, 3)
+        rewardText = "No reward..."
+        if reward == 0:
+            atk += 3
+            rewardText = "damage +3"
+        elif reward == 1:
+            atkSpeed += 0.1
+            rewardText = "atk speed +10%"
+        elif reward == 2:
+            speed += 5
+            rewardText = "move speed +5"
+        elif reward == 3:
+            multiShot += 1.2
+            rewardText = "multi shot +0.2"
+        rogueText.text = rewardText
+        await asyncio.sleep(3)
+        rogueText.text = ""
+        spawn(1)
+
+
+atk = 0
+atkSpeed = 0
+speed = 0
+multiShot = 1
 
 world = Node()
 player = (
@@ -155,36 +195,58 @@ player = (
     .addChild(Node("texture").addComponent(SpriteComponent(TEXTURE_PLAYER)))
     .addComponent(PlayerComponent())
     .addComponent(HealthComponent(100, STANCE_PLAYER, 9))
+    .addComponent(ColliderComponent(TEXTURE_PLAYER, False))
 )
+rogueText = TextTexture("")
+rogueTip = Node().addComponent(SpriteComponent(rogueText))
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
+world.addChild(rogueTip)
+
 enemySize = TEXTURE_ENEMY.getSize()
 minEnemyDistance = max(enemySize.x, enemySize.y) + 1
-spawnPositions = []
-while len(spawnPositions) < 1:
-    candidate = Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
-    valid = True
-    for otherPosition in spawnPositions:
-        if (candidate - otherPosition).length() < minEnemyDistance:
-            valid = False
-            break
-    if valid:
-        spawnPositions.append(candidate)
-for startPos in spawnPositions:
-    world.addChild(
-        Node()
-        .addComponent(
-            InitComponent(
-                position=startPos,
-                rotation=0,
-                scale=Vec2(1, 1),
+
+
+def spawn(count: int):
+    spawnPositions: list[Vec2] = []
+    while len(spawnPositions) < count:
+        candidate = Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
+        valid = True
+        for otherPosition in spawnPositions:
+            if (candidate - otherPosition).length() < minEnemyDistance:
+                valid = False
+                break
+        if valid:
+            spawnPositions.append(candidate)
+    for startPos in spawnPositions:
+        colli = ColliderComponent(TEXTURE_ENEMY)
+        world.addChild(
+            Node(None, ["enemy"])
+            .addComponent(
+                InitComponent(
+                    position=startPos,
+                    rotation=0,
+                    scale=Vec2(1, 1),
+                )
             )
+            .addComponent(SpriteComponent(TEXTURE_ENEMY))
+            .addComponent(EnemyComponent())
+            .addComponent(colli)
+            .addComponent(HealthComponent(40, STANCE_ENEMY, 8, 30))
         )
-        .addComponent(SpriteComponent(TEXTURE_ENEMY))
-        .addComponent(EnemyComponent())
-        .addComponent(ColliderComponent(TEXTURE_ENEMY))
-        .addComponent(HealthComponent(100, STANCE_ENEMY, 8, 30))
-    )
+
+        @colli.onCollide.subscribe
+        def _(collision: ColliderComponent.Collision):
+            targetHp = collision.node.findComponent(HealthComponent)
+            if (
+                isinstance(targetHp, HealthComponent)
+                and targetHp.stance == STANCE_PLAYER
+            ):
+                targetHp.current -= 10
+
+
+spawn(1)
+
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
     input=Input(
