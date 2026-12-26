@@ -30,6 +30,29 @@ TICKMODE_INHERIT = 1
 TICKMODE_ALWAYS = 2
 TICKMODE_NEVER = 3
 
+CHARLIB: dict[str, Matrix2] = {
+    "0": [
+        [0, 0, 1, 1, 1, 1, 0, 0],
+        [0, 1, 0, 0, 0, 0, 1, 0],
+        [1, 0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1],
+        [0, 1, 0, 0, 0, 0, 1, 0],
+        [0, 0, 1, 1, 1, 1, 0, 0],
+    ],
+    "1": [
+        [0, 0, 0, 1, 1, 0, 0, 0],
+        [0, 0, 1, 1, 1, 0, 0, 0],
+        [0, 1, 1, 1, 1, 0, 0, 0],
+        [0, 0, 0, 1, 1, 0, 0, 0],
+        [0, 0, 0, 1, 1, 0, 0, 0],
+        [0, 0, 0, 1, 1, 0, 0, 0],
+        [0, 0, 0, 1, 1, 0, 0, 0],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+    ],
+}
+
 if sys.implementation.name == "micropython":
     stamp = lambda: time.ticks_us()
     diff = lambda start, end: time.ticks_diff(end, start)
@@ -44,6 +67,23 @@ def uuid():
     data = data[:8] + bytes([data[8] & 0x3F | 0x80]) + data[9:]
     hex = binascii.hexlify(data).decode()
     return "-".join([hex[:8], hex[8:12], hex[12:16], hex[16:20], hex[20:]])
+
+
+class MatrixUtil:
+    @staticmethod
+    def rectangle(w, h, c):
+        return [[c for _ in range(w)] for _ in range(h)]
+
+    @staticmethod
+    def modify(mat: Matrix2, x, y, c):
+        mat[y][x] = c
+        return mat
+
+    @staticmethod
+    def walk(mat: Matrix2):
+        for y, line in enumerate(mat):
+            for x, color in enumerate(line):
+                yield color, x, y
 
 
 class Transform:
@@ -360,6 +400,31 @@ class MatrixTexture(BaseTexture):
     def loadFile(fp: str, foreground: str) -> "MatrixTexture":
         with open(fp, encoding="utf8") as f:
             return MatrixTexture.loadText(f.read(), foreground)
+
+
+class TextTexture(BaseTexture):
+    def __init__(self, text: str, charlib: dict[str, Matrix2] | None = None) -> None:
+        self.text = text
+        self.charlib = charlib or CHARLIB
+
+    def getParagraph(self):
+        lines = self.text.split("\n")
+        return (max(len(line) for line in lines), len(lines))
+
+    def points(self) -> list[list[int]]:
+        w, h = self.getParagraph()
+        result = MatrixUtil.rectangle(w * 8, h * 8, 0)
+        FILLCHAR = MatrixUtil.rectangle(6, 6, 1)
+        cx, cy = (0, 0)
+        for char in self.text:
+            if char == "\n":
+                cx = 0
+                cy += 1
+            else:
+                for color, x, y in MatrixUtil.walk(self.charlib.get(char, FILLCHAR)):
+                    result = MatrixUtil.modify(result, x + cx * 8, y + cy * 8, color)
+                cx += 1
+        return result
 
 
 class BaseComponent:

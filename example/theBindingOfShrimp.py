@@ -24,6 +24,7 @@ from shrimp8 import (
     Screen,
     Shrimp8,
     SpriteComponent,
+    TextTexture,
     Vec2,
 )
 
@@ -117,6 +118,7 @@ class HealthComponent(BaseComponent):
 
     def prepare(self):
         self.hp = ProgressBarTexture(1, self.width)
+        self.txt = TextTexture(str(self.current))
         self.node.addChild(
             Node()
             .addComponent(
@@ -127,10 +129,22 @@ class HealthComponent(BaseComponent):
                 )
             )
             .addComponent(SpriteComponent(self.hp))
+            .addChild(
+                Node()
+                .addComponent(
+                    InitComponent(
+                        position=Vec2(0, 7),
+                        rotation=0,
+                        scale=Vec2(1, 1),
+                    )
+                )
+                .addComponent(SpriteComponent(self.txt))
+            )
         )
 
     def tick(self, delta: float):
         self.hp.progress = self.current / self.max
+        self.txt.text = str(self.current)
 
 
 onEnemyDie = EventSubscriber()
