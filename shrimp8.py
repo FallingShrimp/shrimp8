@@ -79,7 +79,7 @@ class Transform:
 
     @staticmethod
     def rotate(deg):
-        a = radians(deg)
+        a = radians(-deg)
         c, s = cos(a), sin(a)
         return [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 
@@ -107,7 +107,7 @@ class Transform:
             angle = atan2(M[1][0] / sx, M[0][0] / sx)
         else:
             angle = atan2(M[1][1] / sy, -M[0][1] / sy)
-        return pos, degrees(angle), Vec2(sx, sy)
+        return pos, -degrees(angle), Vec2(sx, sy)
 
     @staticmethod
     def invRigid(M):
@@ -432,21 +432,24 @@ class SpriteComponent(BaseComponent):
 
     def draw(self, screen: "Screen"):
         matrix, origin = Transform.transformGrid(
-            self.texture,
+            self.texture.points(),
             Transform.translate(*(-self.texture.getSize() / 2)),
         )
         yield (MatrixTexture(matrix), Vec2(*origin))
 
 
-class CameraFlag(BaseComponent):
-    pass
+class CameraComponent(BaseComponent):
+    def setCurrent(self):
+        tree = self.node.seekTree()
+        if tree is not None:
+            tree.camera = self.node
 
 
 class ScreenDriver(FrameBuffer):
     def getFrameHead(self) -> "Any":
         pass
 
-    def drawCall(self):
+    def redraw(self):
         pass
 
 
@@ -524,6 +527,7 @@ class SceneTree:
         root.parent = self
         self.paused = False
         self.root = root
+        self.camera: None | Node = None
         self.timeElapsed: float = 0
         self.onNodeEnter = EventSubscriber()
 
@@ -555,6 +559,14 @@ class Shrimp8:
         self.running = True
         self.paused = False
         self.lastFrameTick = stamp()
+        if self.scene is None:
+            print("Scene not found, nothing will be rendered.")
+        if self.scene is not None and self.scene.camera is None:
+            raise (
+                ValueError(
+                    "Camera not found",
+                )
+            )
         while self.running:
             self.redraw()
             drawDelta: float = diff(stamp(), self.lastFrameTick) / 1000000
@@ -578,9 +590,21 @@ class Shrimp8:
         if self.scene is None:
             return
         for node in self.scene.root.walk(True):
-            for call in node.render(self.screen):
-                if call is None:
+            pos, rot, scale = node.getGlobalTransform()
+            base = Transform.matMul(
+                Transform.matMul(
+                    Transform.translate(pos.x, pos.y),
+                    Transform.rotate(rot),
+                ),
+                Transform.scale(scale.x, scale.y),
+            )
+            for drawCall in node.render(self.screen):
+                if drawCall is None:
                     continue
-                texture, origin = call
-                self.screen.drawTexture(node.position - origin, texture)
-        self.screen.driver.drawCall()
+                texture, origin = drawCall
+                matrix, offset = Transform.transformGrid(
+                    texture.points(),
+                    Transform.matMul(base, Transform.translate(-origin.x, -origin.y)),
+                )
+                self.screen.drawTexture(Vec2(*offset), MatrixTexture(matrix))
+        self.screen.driver.redraw()

@@ -128,6 +128,6 @@ class SimulatorRenderer(ScreenDriver):
     def getFrameHead(self):
         return pygame.event.get()
 
-    def drawCall(self):
+    def redraw(self):
         pygame.transform.scale(self.surface, (self.width, self.height), self.screen)
         pygame.display.flip()

@@ -110,7 +110,7 @@ class SSD1306(ScreenDriver):
     def write_data(self, buf):
         pass
 
-    def drawCall(self):
+    def redraw(self):
         self.show()
 
 
