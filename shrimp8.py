@@ -676,12 +676,20 @@ class ColliderComponent(BaseComponent):
 
     def move(self, offset: Vec2) -> "ColliderComponent.Collision | None":
         oldPosition = Vec2(self.node.position.x, self.node.position.y)
+        currentCollisions = self.getCollisions()
         self.node.position = self.node.position + offset
         collisions = self.getCollisions()
         blocked = None
         if self.physical:
             for collision in collisions:
-                if collision.component.physical:
+                if not collision.component.physical:
+                    continue
+                existed = False
+                for currentCollision in currentCollisions:
+                    if currentCollision.component is collision.component:
+                        existed = True
+                        break
+                if not existed:
                     blocked = collision
                     break
         if blocked is not None:

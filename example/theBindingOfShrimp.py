@@ -7,7 +7,7 @@ sys.path.append(os.getcwd())
 from math import pi
 
 import pygame
-from textures import TEXTURE_DROPLET, TEXTURE_ENEMY, TEXTURE_PLAYER
+from textures import TEXTURE_DROPLET, TEXTURE_ENEMY, TEXTURE_PLAYER, ProgressBarTexture
 
 from drivers.input.pygame import TYPE_STATE, SimulatorInput, trigger
 from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
@@ -41,6 +41,7 @@ class PlayerComponent(BaseComponent):
         if len(direct) > 0:
             self.node.rotation = direct.angle()
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
+            coll = ColliderComponent(TEXTURE_DROPLET, False)
             world.addChild(
                 Node()
                 .addComponent(SpriteComponent(TEXTURE_DROPLET))
@@ -52,7 +53,12 @@ class PlayerComponent(BaseComponent):
                     )
                 )
                 .addComponent(DropletComponent())
+                .addComponent(coll)
             )
+
+            @coll.onCollide.subscribe
+            def _(collision: ColliderComponent.Collision):
+                print(collision.node)
 
 
 class DropletComponent(BaseComponent):
@@ -63,13 +69,43 @@ class DropletComponent(BaseComponent):
 
 
 class EnemyComponent(BaseComponent):
+    def prepare(self):
+        self.speed = random.uniform(5, 15)
+
     def tick(self, delta: float):
         for component in self.node.components:
             if isinstance(component, ColliderComponent):
                 component.move(
-                    (player.position - self.node.position).normalized() * delta * 10
+                    (player.position - self.node.position).normalized()
+                    * delta
+                    * self.speed
                 )
                 break
+
+
+class HealthComponent(BaseComponent):
+    def __init__(self, max: float, oy: int = 10) -> None:
+        super().__init__()
+        self.oy = oy
+        self.max = max
+        self.current = max
+
+    def prepare(self):
+        self.hp = ProgressBarTexture()
+        self.node.addChild(
+            Node()
+            .addComponent(
+                InitComponent(
+                    position=Vec2(0, self.oy),
+                    rotation=0,
+                    scale=Vec2(1, 1),
+                )
+            )
+            .addComponent(SpriteComponent(self.hp))
+        )
+
+    def tick(self, delta: float):
+        self.hp.progress = self.current / self.max
 
 
 world = Node()
@@ -78,12 +114,24 @@ player = (
 )
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
-for i in range(10):
+enemySize = TEXTURE_ENEMY.getSize()
+minEnemyDistance = max(enemySize.x, enemySize.y) + 1
+spawnPositions = []
+while len(spawnPositions) < 2:
+    candidate = Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
+    valid = True
+    for otherPosition in spawnPositions:
+        if (candidate - otherPosition).length() < minEnemyDistance:
+            valid = False
+            break
+    if valid:
+        spawnPositions.append(candidate)
+for startPos in spawnPositions:
     world.addChild(
         Node()
         .addComponent(
             InitComponent(
-                position=Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 100,
+                position=startPos,
                 rotation=0,
                 scale=Vec2(1, 1),
             )
@@ -91,6 +139,7 @@ for i in range(10):
         .addComponent(SpriteComponent(TEXTURE_ENEMY))
         .addComponent(EnemyComponent())
         .addComponent(ColliderComponent(TEXTURE_ENEMY))
+        .addComponent(HealthComponent(100))
     )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
