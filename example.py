@@ -21,6 +21,9 @@ pygame.display.set_caption("test")
 
 
 class MoveComponent(BaseComponent):
+    def prepare(self):
+        print("hello world")
+
     def tick(self, delta: float):
         self.node.position += (
             shrimp.input.getVector("mu", "md", "ml", "mr") * delta * 100

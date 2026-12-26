@@ -1,4 +1,5 @@
 import asyncio
+import sys
 import time
 
 try:
@@ -242,8 +243,6 @@ TICKMODE_INHERIT = 1
 TICKMODE_ALWAYS = 2
 TICKMODE_NEVER = 3
 
-import sys
-
 if sys.implementation.name == "micropython":
     stamp = lambda: time.ticks_us()
     diff = lambda start, end: time.ticks_diff(end, start)
@@ -258,7 +257,7 @@ class EventSubscriber:
 
     def subscribe(self, cb):
         self.subs.append(cb)
-        return cb
+        return self
 
     def emit(self, *data):
         for sub in self.subs:
@@ -287,10 +286,21 @@ class MatrixTexture(BaseTexture):
 class Node:
     def __init__(self) -> None:
         self.children: list[Node] = []
-        self.parent: Node | None = None
-        self.position = Vec2(0, 0)
+        self.parent: Node | SceneTree | None = None
+        self.onAddChild = EventSubscriber()
         self.tickMode = TICKMODE_INHERIT
+        self.prepared = False
         self.components: list[BaseComponent] = []
+        self.position = Vec2(0, 0)
+        self.rotation = 0
+        self.scale = Vec2(1, 1)
+
+        @self.onAddChild.subscribe
+        def _(child, _):
+            if isinstance(self.parent, Node):
+                self.parent.onAddChild.emit(child, True)
+            elif isinstance(self.parent, SceneTree):
+                self.parent.onNodeEnter.emit(child)
 
     def addComponent(self, component: "BaseComponent"):
         component.node = self
@@ -306,7 +316,16 @@ class Node:
             )
         child.parent = self
         self.children.append(child)
+        self.onAddChild.emit(child, False)
         return self
+
+    def seekTree(self) -> "SceneTree|None":
+        if isinstance(self.parent, SceneTree):
+            return self.parent
+        elif isinstance(self.parent, Node):
+            return self.parent.seekTree()
+        else:
+            return None
 
     def walk(self, beforeChildren: bool = False) -> "Generator[Node]":
         if beforeChildren:
@@ -315,6 +334,39 @@ class Node:
             yield from child.walk(beforeChildren)
         if not beforeChildren:
             yield self
+
+    def prepare(self, force: bool = False):
+        if not force and self.prepared:
+            return
+        self.prepared = False
+        for c in self.children:
+            c.prepare(force)
+        for c in self.components:
+            c.prepare()
+        self.prepared = True
+
+    def canTick(self) -> bool:
+        if self.tickMode == TICKMODE_NEVER:
+            return False
+        elif self.tickMode == TICKMODE_ALWAYS or (
+            self.tickMode == TICKMODE_INHERIT
+            and isinstance(self.parent, Node)
+            and self.parent.canTick()
+        ):
+            return True
+        if isinstance(self.parent, Node):
+            return self.parent.canTick()
+        elif isinstance(self.parent, SceneTree):
+            return not self.parent.paused
+        else:
+            return False
+
+    def tick(self, delta: float):
+        for c in self.children:
+            c.tick(delta)
+        if self.canTick():
+            for c in self.components:
+                c.tick(delta)
 
 
 class Renderable(Node):
@@ -329,6 +381,10 @@ class Sprite(Renderable):
 
     def render(self, screen: "Screen") -> BaseTexture | None:
         return self.texture
+
+
+class Camera(Node):
+    pass
 
 
 class ScreenDriver(FrameBuffer):
@@ -404,8 +460,24 @@ class Input:
 
 class SceneTree:
     def __init__(self, root: Node) -> None:
+        if root.parent is not None and isinstance(root.parent, Node):
+            raise (
+                ValueError(
+                    "Can only set headless node to scene root.",
+                )
+            )
+        root.parent = self
+        self.paused = False
         self.root = root
         self.timeElapsed: float = 0
+        self.onNodeEnter = EventSubscriber()
+
+        @self.onNodeEnter.subscribe
+        def _(child: Node):
+            child.prepare()
+
+        for c in root.walk():
+            c.prepare()
 
 
 class BaseComponent:
@@ -455,9 +527,7 @@ class Shrimp8:
     def tick(self, delta: float):
         if self.scene is None:
             return
-        for node in self.scene.root.walk():
-            for component in node.components:
-                component.tick(delta)
+        self.scene.root.tick(delta)
 
     def redraw(self):
         self.screen.driver.fill(0)
