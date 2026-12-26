@@ -28,6 +28,13 @@ TICKMODE_INHERIT = 1
 TICKMODE_ALWAYS = 2
 TICKMODE_NEVER = 3
 
+if sys.implementation.name == "micropython":
+    stamp = lambda: time.ticks_us()
+    diff = lambda start, end: time.ticks_diff(end, start)
+else:
+    stamp = lambda: time.time_ns() / 1000
+    diff = lambda start, end: end - start
+
 
 class Transform:
     @staticmethod
@@ -268,12 +275,24 @@ class Vec2:
         return f"({self.x}, {self.y})"
 
 
-if sys.implementation.name == "micropython":
-    stamp = lambda: time.ticks_us()
-    diff = lambda start, end: time.ticks_diff(end, start)
-else:
-    stamp = lambda: time.time_ns() / 1000
-    diff = lambda start, end: end - start
+class ClockFlag:
+    def __init__(self, cooldown: float) -> None:
+        self.cd = cooldown
+        self.timeScale = 1
+        self.lastTick = stamp()
+
+    def eplased(self) -> float:
+        return diff(self.lastTick, stamp()) / 1000000
+
+    def canFlag(self) -> bool:
+        return self.eplased() >= self.cd / self.timeScale
+
+    def flag(self) -> bool:
+        if self.canFlag():
+            self.lastTick = stamp()
+            return True
+        else:
+            return False
 
 
 class EventSubscriber:
@@ -342,6 +361,7 @@ class Node:
         self.children: list[Node] = []
         self.parent: Node | SceneTree | None = None
         self.onAddChild = EventSubscriber()
+        self.onRemoveChild = EventSubscriber()
         self.tickMode = TICKMODE_INHERIT
         self.prepared = False
         self.components: list[BaseComponent] = []
@@ -355,6 +375,32 @@ class Node:
                 self.parent.onAddChild.emit(child, True)
             elif isinstance(self.parent, SceneTree):
                 self.parent.onNodeEnter.emit(child)
+
+    def getParent(self) -> "Node|None":
+        if isinstance(self.parent, Node):
+            return self.parent
+        else:
+            return None
+
+    @property
+    def position(self) -> Vec2:
+        return self._position
+
+    @position.setter
+    def position(self, value: Vec2):
+        if value is getattr(self, "_position", None):
+            return
+        self._position = Vec2(value.x, value.y)
+
+    @property
+    def scale(self) -> Vec2:
+        return self._scale
+
+    @scale.setter
+    def scale(self, value: Vec2):
+        if value is getattr(self, "_scale", None):
+            return
+        self._scale = Vec2(value.x, value.y)
 
     def getGlobalTransform(self) -> "tuple[Vec2, float, Vec2]":
         M = Transform.matIdentity()
@@ -387,6 +433,19 @@ class Node:
         self.children.append(child)
         self.onAddChild.emit(child, False)
         return self
+
+    def disconnect(self, child: "Node"):
+        if child not in self.children:
+            return
+        child.parent = None
+        self.children.remove(child)
+        self.onRemoveChild.emit(child)
+        return self
+
+    def free(self):
+        parent = self.getParent()
+        if parent is not None:
+            parent.disconnect(self)
 
     def seekTree(self) -> "SceneTree|None":
         if isinstance(self.parent, SceneTree):
@@ -476,9 +535,9 @@ class CameraComponent(BaseComponent):
 class InitComponent(BaseComponent):
     def __init__(self, position: Vec2, rotation: float, scale: Vec2) -> None:
         super().__init__()
-        self.pos = position
+        self.pos = Vec2(position.x, position.y)
         self.rot = rotation
-        self.scl = scale
+        self.scl = Vec2(scale.x, scale.y)
 
     def prepare(self):
         self.node.position = self.pos
