@@ -8,7 +8,7 @@ RGB565 = 1
 MONO_HLSB = 3
 
 
-class Simulator(ScreenDriver):
+class SimulatorRenderer(ScreenDriver):
     def __init__(self, width: int, height: int, format: int, screen: pygame.Surface):
         self.width = width
         self.height = height
@@ -102,7 +102,7 @@ class Simulator(ScreenDriver):
             pygame.draw.polygon(self.surface, color, pts, 1)
 
     def blit(self, fbuf, x: int, y: int, key: int = -1, palette=None) -> None:
-        if isinstance(fbuf, Simulator):
+        if isinstance(fbuf, SimulatorRenderer):
             if key == -1:
                 self.surface.blit(fbuf.surface, (x, y))
             else:
@@ -125,6 +125,9 @@ class Simulator(ScreenDriver):
     def get_blit_size(self) -> tuple[int, int]:
         return (self.width, self.height)
 
+    def getFrameHead(self):
+        return pygame.event.get()
+
     def drawCall(self):
-        pygame.transform.scale(self.surface, (128, 160), self.screen)
+        pygame.transform.scale(self.surface, (self.width, self.height), self.screen)
         pygame.display.flip()

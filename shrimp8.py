@@ -12,11 +12,136 @@ except ImportError:
 
     FrameBuffer: type["F"] = FB  # type: ignore
 try:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
+    from typing import Any
 except ImportError:
     pass
 
-Vec2 = tuple[int, int]
+import math
+from typing import Self
+
+
+class Vec2:
+    __slots__ = ("x", "y")
+
+    def __init__(self, x: float = 0, y: float = 0) -> None:
+        self.x = x
+        self.y = y
+
+    @classmethod
+    def zero(cls) -> "Vec2":
+        return cls(0, 0)
+
+    def __add__(self, other: "Vec2") -> "Vec2":
+        return Vec2(self.x + other.x, self.y + other.y)
+
+    def __sub__(self, other: "Vec2") -> "Vec2":
+        return Vec2(self.x - other.x, self.y - other.y)
+
+    def __mul__(self, other) -> "Vec2":
+        if isinstance(other, Vec2):
+            return Vec2(self.x * other.x, self.y * other.y)
+        return Vec2(self.x * other, self.y * other)
+
+    def __rmul__(self, other) -> "Vec2":
+        return self.__mul__(other)
+
+    def __truediv__(self, other) -> "Vec2":
+        if isinstance(other, Vec2):
+            return Vec2(self.x / other.x, self.y / other.y)
+        return Vec2(self.x / other, self.y / other)
+
+    def __floordiv__(self, other) -> "Vec2":
+        if isinstance(other, Vec2):
+            return Vec2(self.x // other.x, self.y // other.y)
+        return Vec2(self.x // other, self.y // other)
+
+    def __neg__(self) -> "Vec2":
+        return Vec2(-self.x, -self.y)
+
+    def __abs__(self) -> float:
+        return math.sqrt(self.x**2 + self.y**2)
+
+    def __len__(self) -> int:
+        return round(math.sqrt(self.x**2 + self.y**2))
+
+    def __iadd__(self, other: "Vec2") -> Self:
+        self.x += other.x
+        self.y += other.y
+        return self
+
+    def __isub__(self, other: "Vec2") -> Self:
+        self.x -= other.x
+        self.y -= other.y
+        return self
+
+    def __imul__(self, other) -> Self:
+        if isinstance(other, Vec2):
+            self.x *= other.x
+            self.y *= other.y
+        else:
+            self.x *= other
+            self.y *= other
+        return self
+
+    def __getitem__(self, index: int) -> float:
+        return (self.x, self.y)[index]
+
+    def __iter__(self):
+        yield self.x
+        yield self.y
+
+    def __eq__(self, other) -> bool:
+        if isinstance(other, Vec2):
+            return self.x == other.x and self.y == other.y
+        if isinstance(other, tuple) and len(other) == 2:
+            return self.x == other[0] and self.y == other[1]
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+
+    def __bool__(self) -> bool:
+        return self.x != 0 or self.y != 0
+
+    def __round__(self):
+        return Vec2(round(self.x), round(self.y))
+
+    def dot(self, other: "Vec2") -> float:
+        return self.x * other.x + self.y * other.y
+
+    def cross(self, other: "Vec2") -> float:
+        return self.x * other.y - self.y * other.x
+
+    def length(self) -> float:
+        return math.sqrt(self.x * self.x + self.y * self.y)
+
+    def normalized(self) -> "Vec2":
+        m = self.length()
+        if m == 0:
+            return Vec2(0, 0)
+        return Vec2(self.x / m, self.y / m)
+
+    def normalized2(self, length: float) -> "Vec2":
+        m = self.length()
+        if m == 0:
+            return Vec2(0, 0)
+        return Vec2(self.x / m * length, self.y / m * length)
+
+    def rotated(self, radians: float) -> "Vec2":
+        cos, sin = math.cos(radians), math.sin(radians)
+        return Vec2(self.x * cos - self.y * sin, self.x * sin + self.y * cos)
+
+    def distance(self, other: "Vec2") -> float:
+        return (self - other).length()
+
+    def angle(self) -> float:
+        return math.atan2(self.y, self.x)
+
+    def __repr__(self) -> str:
+        return f"({self.x}, {self.y})"
+
+
 Matrix2 = list[list[int]]
 
 TICKMODE_TICKABLE = 0
@@ -34,6 +159,19 @@ else:
     diff = lambda start, end: end - start
 
 
+class EventSubscriber:
+    def __init__(self) -> None:
+        self.subs: list[Callable] = []
+
+    def subscribe(self, cb):
+        self.subs.append(cb)
+        return cb
+
+    def emit(self, *data):
+        for sub in self.subs:
+            sub(*data)
+
+
 class BaseTexture:
     def points(self) -> Matrix2:
         return []
@@ -42,7 +180,7 @@ class BaseTexture:
         txt = self.points()
         w = max(len(line) for line in txt)
         h = len(txt)
-        return (w, h)
+        return Vec2(w, h)
 
 
 class MatrixTexture(BaseTexture):
@@ -57,14 +195,14 @@ class Node:
     def __init__(self) -> None:
         self.children: list[Node] = []
         self.parent: Node | None = None
-        self.position: Vec2 = (0, 0)
+        self.position = Vec2(0, 0)
         self.tickMode = TICKMODE_INHERIT
+        self.components: list[BaseComponent] = []
 
-    def prepare(self):
-        pass
-
-    def tick(self, delta: float):
-        pass
+    def addComponent(self, component: "BaseComponent"):
+        component.node = self
+        self.components.append(component)
+        return self
 
     def addChild(self, child: "Node"):
         if child.parent is not None:
@@ -101,6 +239,9 @@ class Sprite(Renderable):
 
 
 class ScreenDriver(FrameBuffer):
+    def getFrameHead(self) -> "Any":
+        pass
+
     def drawCall(self):
         pass
 
@@ -109,57 +250,121 @@ class Screen:
     def __init__(
         self,
         driver: ScreenDriver,
-        screenSize: Vec2 = (128, 64),
+        screenSize: Vec2 | None = None,
         tickRate: float = 60,
     ) -> None:
         self.driver = driver
-        self.screenSize = screenSize
+        self.screenSize = screenSize or Vec2(128, 64)
         self.tickRate = tickRate
 
-    def drawTexture(self, txt: BaseTexture):
+    def drawTexture(self, position: Vec2, txt: BaseTexture):
         image = txt.points()
-        w, h = txt.getSize()
-        for li in range(h):
+        w, h = round(txt.getSize())
+        for li in range(int(h)):
             line = image[li]
-            for ci in range(w):
+            for ci in range(int(w)):
                 if ci >= len(line):
                     break
                 color = line[ci]
-                self.driver.pixel(ci, li, color)
+                self.driver.pixel(int(ci - position.x), int(li - position.y), color)
+
+
+class InputAction:
+    def __init__(self) -> None:
+        self.pressed = False
+        self.data: tuple[Any, ...] = ()  # type: ignore
+        self.onPress = EventSubscriber()
+        self.onRelease = EventSubscriber()
+
+
+class InputDriver:
+    def parse(self, input: "Input", *data) -> dict[str, tuple[bool, tuple | None]]:
+        return {}
+
+
+class Input:
+    def __init__(
+        self,
+        driver: InputDriver,
+        actions: list[str],
+    ) -> None:
+        self.driver = driver
+        self.actions = {k: InputAction() for k in actions}
+
+    def call(self, shrimp: "Shrimp8", *data):
+        self.shrimp: Shrimp8 = shrimp
+        for action, (pressed, extra) in self.driver.parse(self, *data).items():
+            extra = extra or ()
+            self.actions[action].data = extra
+            self.actions[action].pressed = pressed
+            if pressed:
+                self.actions[action].onPress.emit(*extra)
+            else:
+                self.actions[action].onRelease.emit(*extra)
+
+    def getVector(self, up: str, down: str, left: str, right: str):
+        return Vec2(
+            int(self.actions[right].pressed) - int(self.actions[left].pressed),
+            int(self.actions[up].pressed) - int(self.actions[down].pressed),
+        )
 
 
 class SceneTree:
     def __init__(self, root: Node) -> None:
         self.root = root
+        self.timeElapsed: float = 0
+
+
+class BaseComponent:
+    def __init__(self) -> None:
+        self.node = Node()
+
+    def prepare(self):
+        pass
+
+    def tick(self, delta: float):
+        pass
 
 
 class Shrimp8:
     def __init__(
         self,
         screen: Screen,
+        input: Input,
         scene: SceneTree | None = None,
     ) -> None:
         self.scene = scene
         self.screen = screen
-        self.running = True
+        self.input = input
+        self.running = False
+        self.paused = True
+        self.onFrameHead = EventSubscriber()
+        self.lastFrameTick = 0
+        self.frameIndex = 0
 
-    async def loop(self):
+    async def run(self):
         self.running = True
-        timeAnchor = stamp()
-        while True:
-            await asyncio.sleep(1.0 / self.screen.tickRate)
-            if self.running:
-                delta = diff(stamp(), timeAnchor)
-                timeAnchor = stamp()
-                self.tick(delta)
+        self.paused = False
+        self.lastFrameTick = stamp()
+        while self.running:
             self.redraw()
-            self.screen.driver.drawCall()
+            drawDelta: float = diff(stamp(), self.lastFrameTick) / 1000000
+            await asyncio.sleep(max(0, 1.0 / self.screen.tickRate - drawDelta))
+            self.onFrameHead.emit(self, self.screen.driver.getFrameHead())
+            if not self.paused:
+                delta: float = diff(stamp(), self.lastFrameTick) / 1000000
+                self.tick(delta)
+                if self.scene is not None:
+                    self.scene.timeElapsed += delta
+                self.lastFrameTick = stamp()
+            self.frameIndex += 1
 
     def tick(self, delta: float):
         if self.scene is None:
             return
         for node in self.scene.root.walk():
-            node.tick(delta)
+            for component in node.components:
+                component.tick(delta)
 
     def redraw(self):
         self.screen.driver.fill(0)
@@ -169,4 +374,5 @@ class Shrimp8:
             if isinstance(node, Renderable):
                 txt = node.render(self.screen)
                 if txt is not None:
-                    self.screen.drawTexture(txt)
+                    self.screen.drawTexture(node.position, txt)
+        self.screen.driver.drawCall()

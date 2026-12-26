@@ -2,13 +2,31 @@ import asyncio
 
 import pygame
 
-from drivers.simulator import RGB565, Simulator
-from shrimp8 import MatrixTexture, Node, SceneTree, Screen, Shrimp8, Sprite
+from drivers.input.pygame import TYPE_STATE, SimulatorInput, trigger
+from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
+from shrimp8 import (
+    BaseComponent,
+    Input,
+    MatrixTexture,
+    Node,
+    SceneTree,
+    Screen,
+    Shrimp8,
+    Sprite,
+)
 
 pygame.init()
-screen = pygame.display.set_mode((128, 160))
+screen = pygame.display.set_mode((128, 64))
 pygame.display.set_caption("test")
-sim = Simulator(128, 160, RGB565, screen)
+
+
+class MoveComponent(BaseComponent):
+    def tick(self, delta: float):
+        self.node.position += (
+            shrimp.input.getVector("mu", "md", "ml", "mr") * delta * 100
+        )
+
+
 world = Node()
 player = Sprite(
     texture=MatrixTexture(
@@ -20,16 +38,32 @@ player = Sprite(
             [1, 0, 0, 0, 0],
         ],
     ),
-)
+).addComponent(MoveComponent())
 world.addChild(player)
 shrimp = Shrimp8(
-    screen=Screen(driver=sim),
+    screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
+    input=Input(
+        driver=SimulatorInput(
+            triggers=[
+                trigger(action="mu", type=TYPE_STATE, key=pygame.K_w),
+                trigger(action="md", type=TYPE_STATE, key=pygame.K_s),
+                trigger(action="ml", type=TYPE_STATE, key=pygame.K_a),
+                trigger(action="mr", type=TYPE_STATE, key=pygame.K_d),
+            ]
+        ),
+        actions=["mu", "md", "ml", "mr"],
+    ),
     scene=SceneTree(world),
 )
 
 
+@shrimp.onFrameHead.subscribe
+def fh(s, *data) -> None:
+    shrimp.input.call(s, *data)
+
+
 async def main():
-    await shrimp.loop()
+    await shrimp.run()
     pygame.quit()
 
 
