@@ -69,7 +69,7 @@ shrimp = Shrimp8(
 
 
 @shrimp.onFrameHead.subscribe
-def fh(s, *data) -> None:
+def _(s, *data) -> None:
     shrimp.input.call(s, *data)
 
 
