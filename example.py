@@ -12,7 +12,7 @@ from shrimp8 import (
     SceneTree,
     Screen,
     Shrimp8,
-    Sprite,
+    SpriteComponent,
 )
 
 pygame.init()
@@ -31,17 +31,23 @@ class MoveComponent(BaseComponent):
 
 
 world = Node()
-player = Sprite(
-    texture=MatrixTexture(
-        matrix=[
-            [1, 0, 0, 0, 0],
-            [1, 1, 1, 0, 0],
-            [1, 1, 1, 1, 1],
-            [1, 1, 1, 0, 0],
-            [1, 0, 0, 0, 0],
-        ],
-    ),
-).addComponent(MoveComponent())
+player = (
+    Node()
+    .addComponent(
+        SpriteComponent(
+            texture=MatrixTexture(
+                matrix=[
+                    [1, 0, 0, 0, 0],
+                    [1, 1, 1, 0, 0],
+                    [1, 1, 1, 1, 1],
+                    [1, 1, 1, 0, 0],
+                    [1, 0, 0, 0, 0],
+                ],
+            ),
+        )
+    )
+    .addComponent(MoveComponent())
+)
 world.addChild(player)
 shrimp = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),

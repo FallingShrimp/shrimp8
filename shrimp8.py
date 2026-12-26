@@ -18,7 +18,15 @@ try:
 except ImportError:
     pass
 
-from math import atan2, cos, radians, sin, sqrt
+from math import atan2, cos, degrees, radians, sin, sqrt
+
+Matrix2 = list[list[int]]
+DrawCall = tuple["BaseTexture", "Vec2"]
+
+TICKMODE_TICKABLE = 0
+TICKMODE_INHERIT = 1
+TICKMODE_ALWAYS = 2
+TICKMODE_NEVER = 3
 
 
 class Transform:
@@ -91,28 +99,49 @@ class Transform:
         return Transform.matMul(M, T)
 
     @staticmethod
+    def decompose(M) -> "tuple[Vec2, float, Vec2]":
+        pos = Vec2(M[0][2], M[1][2])
+        sx = Vec2(M[0][0], M[1][0]).length()
+        sy = Vec2(M[0][1], M[1][1]).length()
+        if sx != 0:
+            angle = atan2(M[1][0] / sx, M[0][0] / sx)
+        else:
+            angle = atan2(M[1][1] / sy, -M[0][1] / sy)
+        return pos, degrees(angle), Vec2(sx, sy)
+
+    @staticmethod
     def invRigid(M):
         c, s = M[0][0], M[1][0]
         tx, ty = M[0][2], M[1][2]
         return [[c, s, -(c * tx + s * ty)], [-s, c, (s * tx - c * ty)], [0.0, 0.0, 1.0]]
 
     @staticmethod
-    def transformGrid(grid, M, fastInv=False):
+    def transformGrid(grid, M, fast_inv=False):
         h = len(grid)
         w = len(grid[0])
-        minV = Transform.invRigid(M) if fastInv else Transform.matInv(M)
-        out = [[0] * w for _ in range(h)]
-        a00, a01, a02 = minV[0]
-        a10, a11, a12 = minV[1]
-        for y in range(h):
-            for x in range(w):
-                sx = a00 * x + a01 * y + a02
-                sy = a10 * x + a11 * y + a12
+        Minv = Transform.invRigid(M) if fast_inv else Transform.matInv(M)
+        a00, a01, a02 = Minv[0]
+        a10, a11, a12 = Minv[1]
+        m00, m01, m02 = M[0]
+        m10, m11, m12 = M[1]
+        corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        xs = [m00 * x + m01 * y + m02 for x, y in corners]
+        ys = [m10 * x + m11 * y + m12 for x, y in corners]
+        minX, maxX = int(min(xs)) - 1, int(max(xs)) + 1
+        minY, maxY = int(min(ys)) - 1, int(max(ys)) + 1
+        newW = maxX - minX + 1
+        newH = maxY - minY + 1
+        ox, oy = -minX, -minY
+        out = [[0] * newW for _ in range(newH)]
+        for y in range(newH):
+            for x in range(newW):
+                sx = a00 * (x - ox) + a01 * (y - oy) + a02
+                sy = a10 * (x - ox) + a11 * (y - oy) + a12
                 ix = int(sx + 0.5) if sx >= 0 else int(sx - 0.5)
                 iy = int(sy + 0.5) if sy >= 0 else int(sy - 0.5)
                 if 0 <= ix < w and 0 <= iy < h:
                     out[y][x] = grid[iy][ix]
-        return out
+        return out, (ox, oy)
 
 
 class Vec2:
@@ -236,13 +265,6 @@ class Vec2:
         return f"({self.x}, {self.y})"
 
 
-Matrix2 = list[list[int]]
-
-TICKMODE_TICKABLE = 0
-TICKMODE_INHERIT = 1
-TICKMODE_ALWAYS = 2
-TICKMODE_NEVER = 3
-
 if sys.implementation.name == "micropython":
     stamp = lambda: time.ticks_us()
     diff = lambda start, end: time.ticks_diff(end, start)
@@ -283,6 +305,20 @@ class MatrixTexture(BaseTexture):
         return self.matrix
 
 
+class BaseComponent:
+    def __init__(self) -> None:
+        self.node = Node()
+
+    def prepare(self):
+        pass
+
+    def tick(self, delta: float):
+        pass
+
+    def draw(self, screen: "Screen") -> "Generator[DrawCall|None]":
+        yield
+
+
 class Node:
     def __init__(self) -> None:
         self.children: list[Node] = []
@@ -301,6 +337,21 @@ class Node:
                 self.parent.onAddChild.emit(child, True)
             elif isinstance(self.parent, SceneTree):
                 self.parent.onNodeEnter.emit(child)
+
+    def getGlobalTransform(self) -> "tuple[Vec2, float, Vec2]":
+        M = Transform.matIdentity()
+        node: Node | SceneTree | None = self
+        while isinstance(node, Node):
+            local = Transform.matMul(
+                Transform.matMul(
+                    Transform.translate(node.position.x, node.position.y),
+                    Transform.rotate(node.rotation),
+                ),
+                Transform.scale(node.scale.x, node.scale.y),
+            )
+            M = Transform.matMul(M, local)
+            node = node.parent
+        return Transform.decompose(M)
 
     def addComponent(self, component: "BaseComponent"):
         component.node = self
@@ -368,22 +419,26 @@ class Node:
             for c in self.components:
                 c.tick(delta)
 
+    def render(self, screen: "Screen"):
+        for c in self.components:
+            txt = c.draw(screen)
+            yield from txt
 
-class Renderable(Node):
-    def render(self, screen: "Screen") -> BaseTexture | None:
-        return None
 
-
-class Sprite(Renderable):
+class SpriteComponent(BaseComponent):
     def __init__(self, texture: BaseTexture) -> None:
         super().__init__()
         self.texture = texture
 
-    def render(self, screen: "Screen") -> BaseTexture | None:
-        return self.texture
+    def draw(self, screen: "Screen"):
+        matrix, origin = Transform.transformGrid(
+            self.texture,
+            Transform.translate(*(-self.texture.getSize() / 2)),
+        )
+        yield (MatrixTexture(matrix), Vec2(*origin))
 
 
-class Camera(Node):
+class CameraFlag(BaseComponent):
     pass
 
 
@@ -480,17 +535,6 @@ class SceneTree:
             c.prepare()
 
 
-class BaseComponent:
-    def __init__(self) -> None:
-        self.node = Node()
-
-    def prepare(self):
-        pass
-
-    def tick(self, delta: float):
-        pass
-
-
 class Shrimp8:
     def __init__(
         self,
@@ -534,8 +578,9 @@ class Shrimp8:
         if self.scene is None:
             return
         for node in self.scene.root.walk(True):
-            if isinstance(node, Renderable):
-                txt = node.render(self.screen)
-                if txt is not None:
-                    self.screen.drawTexture(node.position, txt)
+            for call in node.render(self.screen):
+                if call is None:
+                    continue
+                texture, origin = call
+                self.screen.drawTexture(node.position - origin, texture)
         self.screen.driver.drawCall()
