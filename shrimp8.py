@@ -1,18 +1,37 @@
 import asyncio
 import time
 
-from framebuf import FrameBuffer
+try:
+    from framebuf import FrameBuffer as F
 
+    FrameBuffer = F
+except ImportError:
+
+    class FB:
+        pass
+
+    FrameBuffer: type["F"] = FB  # type: ignore
 try:
     from collections.abc import Generator
 except ImportError:
     pass
+
 Vec2 = tuple[int, int]
 Matrix2 = list[list[int]]
+
 TICKMODE_TICKABLE = 0
 TICKMODE_INHERIT = 1
 TICKMODE_ALWAYS = 2
 TICKMODE_NEVER = 3
+
+import sys
+
+if sys.implementation.name == "micropython":
+    stamp = lambda: time.ticks_us()
+    diff = lambda start, end: time.ticks_diff(end, start)
+else:
+    stamp = lambda: time.time_ns() / 1000
+    diff = lambda start, end: end - start
 
 
 class BaseTexture:
@@ -56,6 +75,7 @@ class Node:
             )
         child.parent = self
         self.children.append(child)
+        return self
 
     def walk(self, beforeChildren: bool = False) -> "Generator[Node]":
         if beforeChildren:
@@ -123,14 +143,14 @@ class Shrimp8:
         self.screen = screen
         self.running = True
 
-    async def start(self):
+    async def loop(self):
         self.running = True
-        timeAnchor = time.ticks_us()
+        timeAnchor = stamp()
         while True:
             await asyncio.sleep(1.0 / self.screen.tickRate)
             if self.running:
-                delta = time.ticks_diff(time.ticks_us(), timeAnchor)
-                timeAnchor = time.ticks_us()
+                delta = diff(stamp(), timeAnchor)
+                timeAnchor = stamp()
                 self.tick(delta)
             self.redraw()
             self.screen.driver.drawCall()
