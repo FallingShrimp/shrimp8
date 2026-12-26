@@ -439,10 +439,20 @@ class SpriteComponent(BaseComponent):
 
 
 class CameraComponent(BaseComponent):
+    def __init__(self) -> None:
+        super().__init__()
+        self.autoSet = False
+
+    def prepare(self):
+        self.setCurrent()
+
     def setCurrent(self):
         tree = self.node.seekTree()
-        if tree is not None:
+        if tree is None:
+            self.autoSet = True
+        else:
             tree.camera = self.node
+        return self
 
 
 class ScreenDriver(FrameBuffer):

@@ -6,6 +6,7 @@ from drivers.input.pygame import TYPE_STATE, SimulatorInput, trigger
 from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
 from shrimp8 import (
     BaseComponent,
+    CameraComponent,
     Input,
     MatrixTexture,
     Node,
@@ -49,6 +50,7 @@ player = (
     .addComponent(MoveComponent())
 )
 world.addChild(player)
+world.addChild(Node().addComponent(CameraComponent().setCurrent()))
 shrimp = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
     input=Input(
