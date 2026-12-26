@@ -30,7 +30,7 @@ pygame.display.set_caption("test")
 
 class PlayerComponent(BaseComponent):
     def prepare(self):
-        self.attackClock = ClockFlag(1)
+        self.attackClock = ClockFlag(0.5)
 
     def tick(self, delta: float):
         direct = engine.input.getVector("mu", "md", "ml", "mr")

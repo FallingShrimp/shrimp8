@@ -573,7 +573,8 @@ class Screen:
                 if ci >= len(line):
                     break
                 color = line[ci]
-                self.driver.pixel(int(ci - position.x), int(li - position.y), color)
+                x, y = int(ci - position.x), int(li - position.y)
+                self.driver.pixel(x, y, color or self.driver.pixel(x, y))
 
 
 class InputAction:

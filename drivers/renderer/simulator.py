@@ -27,6 +27,8 @@ class SimulatorRenderer(ScreenDriver):
         return (v, v, v, 255)
 
     def pixel(self, x, y, c=None):  # type: ignore
+        if x < 0 or x >= self.width or y < 0 or y >= self.height:
+            return 0
         if c is None:
             color = self.surface.get_at((x, y))
             if self.format == RGB565:
