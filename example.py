@@ -28,7 +28,8 @@ class MoveComponent(BaseComponent):
     def tick(self, delta: float):
         direct = shrimp.input.getVector("mu", "md", "ml", "mr")
         self.node.position += direct * delta * 100
-        self.node.rotation = direct.angle()
+        if len(direct) > 0:
+            self.node.rotation = direct.angle()
 
 
 world = Node()

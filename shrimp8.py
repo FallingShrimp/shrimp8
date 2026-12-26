@@ -18,7 +18,7 @@ try:
 except ImportError:
     pass
 
-from math import atan2, cos, degrees, radians, sin, sqrt
+from math import atan2, cos, sin, sqrt
 
 Matrix2 = list[list[int]]
 DrawCall = tuple["BaseTexture", "Vec2"]
@@ -78,9 +78,8 @@ class Transform:
         return [[1.0, 0.0, float(tx)], [0.0, 1.0, float(ty)], [0.0, 0.0, 1.0]]
 
     @staticmethod
-    def rotate(deg):
-        a = radians(deg)
-        c, s = cos(a), sin(a)
+    def rotate(rad):
+        c, s = cos(rad), sin(rad)
         return [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 
     @staticmethod
@@ -88,9 +87,9 @@ class Transform:
         return [[float(sx), 0.0, 0.0], [0.0, float(sy), 0.0], [0.0, 0.0, 1.0]]
 
     @staticmethod
-    def rotateAround(deg, cx, cy):
+    def rotateAround(rad, cx, cy):
         T1 = Transform.translate(cx, cy)
-        R = Transform.rotate(deg)
+        R = Transform.rotate(rad)
         T2 = Transform.translate(-cx, -cy)
         return Transform.matMul(T1, Transform.matMul(R, T2))
 
@@ -107,7 +106,7 @@ class Transform:
             angle = atan2(M[1][0] / sx, M[0][0] / sx)
         else:
             angle = atan2(M[1][1] / sy, -M[0][1] / sy)
-        return pos, degrees(angle), Vec2(sx, sy)
+        return pos, angle, Vec2(sx, sy)
 
     @staticmethod
     def invRigid(M):
