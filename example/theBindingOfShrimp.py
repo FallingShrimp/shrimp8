@@ -30,6 +30,9 @@ pygame.init()
 screen = pygame.display.set_mode((128, 64))
 pygame.display.set_caption("test")
 
+STANCE_PLAYER = 0
+STANCE_ENEMY = 1
+
 
 class PlayerComponent(BaseComponent):
     def prepare(self):
@@ -39,29 +42,44 @@ class PlayerComponent(BaseComponent):
         direct = engine.input.getVector("mu", "md", "ml", "mr")
         self.node.position += direct * delta * 25
         if len(direct) > 0:
-            self.node.rotation = direct.angle()
+            texture = self.node.findChild("texture")
+            if texture is not None:
+                texture.rotation = direct.angle()
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
-            coll = ColliderComponent(TEXTURE_DROPLET, False)
-            world.addChild(
-                Node()
-                .addComponent(SpriteComponent(TEXTURE_DROPLET))
-                .addComponent(
-                    InitComponent(
-                        position=player.position,
-                        rotation=player.rotation,
-                        scale=Vec2(1, 1),
+            launcherHp = self.node.findComponent(HealthComponent)
+            if isinstance(launcherHp, HealthComponent):
+                coll = ColliderComponent(TEXTURE_DROPLET, False)
+                droplet = DropletComponent(launcherHp)
+                world.addChild(
+                    Node()
+                    .addComponent(SpriteComponent(TEXTURE_DROPLET))
+                    .addComponent(
+                        InitComponent(
+                            position=player.position,
+                            rotation=player.rotation,
+                            scale=Vec2(1, 1),
+                        )
                     )
+                    .addComponent(droplet)
+                    .addComponent(coll)
                 )
-                .addComponent(DropletComponent())
-                .addComponent(coll)
-            )
 
-            @coll.onCollide.subscribe
-            def _(collision: ColliderComponent.Collision):
-                print(collision.node)
+                @coll.onCollide.subscribe
+                def _(collision: ColliderComponent.Collision):
+                    targetHp = collision.node.findComponent(HealthComponent)
+                    if (
+                        isinstance(targetHp, HealthComponent)
+                        and targetHp.stance != launcherHp.stance
+                    ):
+                        targetHp.current -= droplet.dmg
 
 
 class DropletComponent(BaseComponent):
+    def __init__(self, launcher: "HealthComponent", dmg: float = 10) -> None:
+        super().__init__()
+        self.launcher = launcher
+        self.dmg = dmg
+
     def tick(self, delta: float):
         self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 50
         if abs(self.node.position.x) > 100 or abs(self.node.position.y) > 100:
@@ -84,10 +102,11 @@ class EnemyComponent(BaseComponent):
 
 
 class HealthComponent(BaseComponent):
-    def __init__(self, max: float, oy: int = 10) -> None:
+    def __init__(self, max: float, stance: int, oy: int = 10) -> None:
         super().__init__()
         self.oy = oy
         self.max = max
+        self.stance = stance
         self.current = max
 
     def prepare(self):
@@ -110,7 +129,10 @@ class HealthComponent(BaseComponent):
 
 world = Node()
 player = (
-    Node().addComponent(SpriteComponent(TEXTURE_PLAYER)).addComponent(PlayerComponent())
+    Node()
+    .addChild(Node("texture").addComponent(SpriteComponent(TEXTURE_PLAYER)))
+    .addComponent(PlayerComponent())
+    .addComponent(HealthComponent(100, STANCE_PLAYER))
 )
 world.addChild(player)
 world.addChild(Node().addComponent(CameraComponent().setCurrent()))
@@ -139,7 +161,7 @@ for startPos in spawnPositions:
         .addComponent(SpriteComponent(TEXTURE_ENEMY))
         .addComponent(EnemyComponent())
         .addComponent(ColliderComponent(TEXTURE_ENEMY))
-        .addComponent(HealthComponent(100))
+        .addComponent(HealthComponent(100, STANCE_ENEMY))
     )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),

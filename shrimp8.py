@@ -1,4 +1,6 @@
 import asyncio
+import binascii
+import random
 import sys
 import time
 
@@ -34,6 +36,14 @@ if sys.implementation.name == "micropython":
 else:
     stamp = lambda: time.time_ns() / 1000
     diff = lambda start, end: end - start
+
+
+def uuid():
+    data = random.getrandbits(128).to_bytes(16, "little")
+    data = bytes([data[0] & 0x0F | 0x40]) + data[1:]
+    data = data[:8] + bytes([data[8] & 0x3F | 0x80]) + data[9:]
+    hex = binascii.hexlify(data).decode()
+    return "-".join([hex[:8], hex[8:12], hex[12:16], hex[16:20], hex[20:]])
 
 
 class Transform:
@@ -357,7 +367,8 @@ class BaseComponent:
 
 
 class Node:
-    def __init__(self) -> None:
+    def __init__(self, name: str | None = None) -> None:
+        self.name: str = name or uuid()
         self.children: list[Node] = []
         self.parent: Node | SceneTree | None = None
         self.onAddChild = EventSubscriber()
@@ -375,6 +386,23 @@ class Node:
                 self.parent.onAddChild.emit(child, True)
             elif isinstance(self.parent, SceneTree):
                 self.parent.onNodeEnter.emit(child)
+
+    def findChild(self, path: str | list[str]) -> "Node | None":
+        parts = path.split("/") if isinstance(path, str) else path
+        for child in self.children:
+            if child.name == parts[0]:
+                del parts[0]
+                if len(parts) > 0:
+                    return child.findChild(parts)
+                else:
+                    return child
+        return None
+
+    def findComponent(self, type: type) -> BaseComponent | None:
+        for c in self.components:
+            if isinstance(c, type):
+                return c
+        return None
 
     def getParent(self) -> "Node|None":
         if isinstance(self.parent, Node):
@@ -561,6 +589,7 @@ class ColliderComponent(BaseComponent):
         self.physical = physical
         # 当碰撞发生时 emit(Collision)
         self.onCollide = EventSubscriber()
+        self.activeCollisions: list[ColliderComponent] = []
 
     @staticmethod
     def makeWorldMatrix(node: Node):
@@ -663,16 +692,59 @@ class ColliderComponent(BaseComponent):
                     )
         return collisions
 
-    def emitCollision(self, collision: "ColliderComponent.Collision"):
+    def emitCollision(
+        self,
+        collision: "ColliderComponent.Collision",
+        otherCollision: "ColliderComponent.Collision | None" = None,
+    ):
         self.onCollide.emit(collision)
-        other = collision.component
-        otherMask = ColliderComponent.computeOverlap(other, self)
-        if otherMask is not None:
-            other.onCollide.emit(
-                ColliderComponent.makeCollision(
-                    self.node, self, MatrixTexture(otherMask)
-                )
+        if otherCollision is None:
+            other = collision.component
+            otherMask = ColliderComponent.computeOverlap(other, self)
+            if otherMask is None:
+                return
+            otherCollision = ColliderComponent.makeCollision(
+                self.node, self, MatrixTexture(otherMask)
             )
+        collision.component.onCollide.emit(otherCollision)
+
+    def hasActiveCollision(self, component: "ColliderComponent") -> bool:
+        for active in self.activeCollisions:
+            if active is component:
+                return True
+        return False
+
+    def addActiveCollision(self, component: "ColliderComponent"):
+        if not self.hasActiveCollision(component):
+            self.activeCollisions.append(component)
+        if not component.hasActiveCollision(self):
+            component.activeCollisions.append(self)
+
+    def removeActiveCollision(self, component: "ColliderComponent"):
+        for active in self.activeCollisions[:]:
+            if active is component:
+                self.activeCollisions.remove(active)
+        for active in component.activeCollisions[:]:
+            if active is self:
+                component.activeCollisions.remove(active)
+
+    def updateActiveCollisions(
+        self, collisions: "list[ColliderComponent.Collision]"
+    ) -> "list[ColliderComponent.Collision]":
+        for active in self.activeCollisions[:]:
+            stillColliding = False
+            for collision in collisions:
+                if collision.component is active:
+                    stillColliding = True
+                    break
+            if not stillColliding:
+                self.removeActiveCollision(active)
+        newlyCollisions = []
+        for collision in collisions:
+            if not self.hasActiveCollision(collision.component):
+                self.addActiveCollision(collision.component)
+                newlyCollisions.append(collision)
+        return newlyCollisions
 
     def move(self, offset: Vec2) -> "ColliderComponent.Collision | None":
         oldPosition = Vec2(self.node.position.x, self.node.position.y)
@@ -693,12 +765,32 @@ class ColliderComponent(BaseComponent):
                     blocked = collision
                     break
         if blocked is not None:
+            otherCollision = None
+            otherMask = ColliderComponent.computeOverlap(blocked.component, self)
+            if otherMask is not None:
+                otherCollision = ColliderComponent.makeCollision(
+                    self.node, self, MatrixTexture(otherMask)
+                )
             self.node.position = oldPosition
-            self.emitCollision(blocked)
+            finalCollisions = currentCollisions
+            hasBlocked = False
+            for currentCollision in currentCollisions:
+                if currentCollision.component is blocked.component:
+                    hasBlocked = True
+                    break
+            if not hasBlocked:
+                finalCollisions = currentCollisions + [blocked]
+            newlyCollisions = self.updateActiveCollisions(finalCollisions)
+            for collision in newlyCollisions:
+                if collision is blocked:
+                    self.emitCollision(collision, otherCollision)
+                else:
+                    self.emitCollision(collision)
             return blocked
+        newlyCollisions = self.updateActiveCollisions(collisions)
+        for collision in newlyCollisions:
+            self.emitCollision(collision)
         if collisions:
-            for collision in collisions:
-                self.emitCollision(collision)
             return collisions[0]
         return None
 
