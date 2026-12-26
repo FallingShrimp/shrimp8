@@ -50,43 +50,45 @@ class PlayerComponent(BaseComponent):
         if len(direct) > 0:
             texture.rotation = direct.angle()
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
-            launcherHp = self.node.findComponent(HealthComponent)
-            if isinstance(launcherHp, HealthComponent):
-                count = floor(multiShot) + int(
-                    random.random() < multiShot - floor(multiShot)
-                )
-                for i in range(count):
-                    coll = ColliderComponent(TEXTURE_DROPLET, False)
-                    droplet = DropletComponent(launcherHp, 10 + atk)
-                    world.addChild(
-                        Node()
-                        .addComponent(SpriteComponent(TEXTURE_DROPLET))
-                        .addComponent(
-                            InitComponent(
-                                position=player.position,
-                                rotation=texture.rotation
-                                + random.uniform(-1, 1) * radians(5),
-                                scale=Vec2(1, 1),
-                            )
-                        )
-                        .addComponent(droplet)
-                        .addComponent(coll)
-                    )
+            count = floor(multiShot) + int(
+                random.random() < multiShot - floor(multiShot)
+            )
+            for i in range(count):
+                self.shoot(texture.rotation)
 
-                    @coll.onCollide.subscribe
-                    def _(collision: ColliderComponent.Collision):
-                        targetHp = collision.node.findComponent(HealthComponent)
-                        if (
-                            isinstance(targetHp, HealthComponent)
-                            and targetHp.stance != launcherHp.stance
-                        ):
-                            targetHp.current -= droplet.dmg * random.uniform(0.8, 1.2)
-                            if targetHp.current <= 0:
-                                collision.node.free()
-                                onEnemyDie.emit(collision.node, self.node)
-                            droplet.penetrate -= 1
-                            if droplet.penetrate <= 0:
-                                droplet.node.free()
+    def shoot(self, rot: float):
+        launcherHp = self.node.findComponent(HealthComponent)
+        if isinstance(launcherHp, HealthComponent):
+            coll = ColliderComponent(TEXTURE_DROPLET, False)
+            droplet = DropletComponent(launcherHp, 10 + atk)
+            world.addChild(
+                Node()
+                .addComponent(SpriteComponent(TEXTURE_DROPLET))
+                .addComponent(
+                    InitComponent(
+                        position=player.position,
+                        rotation=rot + random.uniform(-1, 1) * radians(5),
+                        scale=Vec2(1, 1),
+                    )
+                )
+                .addComponent(droplet)
+                .addComponent(coll)
+            )
+
+            @coll.onCollide.subscribe
+            def _(collision: ColliderComponent.Collision):
+                targetHp = collision.node.findComponent(HealthComponent)
+                if (
+                    isinstance(targetHp, HealthComponent)
+                    and targetHp.stance != launcherHp.stance
+                ):
+                    targetHp.current -= droplet.dmg * random.uniform(0.8, 1.2)
+                    if targetHp.current <= 0:
+                        collision.node.free()
+                        onEnemyDie.emit(collision.node, self.node)
+                    droplet.penetrate -= 1
+                    if droplet.penetrate <= 0:
+                        droplet.node.free()
 
 
 class DropletComponent(BaseComponent):
@@ -176,7 +178,7 @@ async def _(enemy: Node, killer: Node):
             speed += 5
             rewardText = "move speed +5"
         elif reward == 3:
-            multiShot += 1.2
+            multiShot += 0.2
             rewardText = "multi shot +0.2"
         rogueText.text = rewardText
         await asyncio.sleep(3)
