@@ -169,7 +169,7 @@ for startPos in spawnPositions:
         .addComponent(SpriteComponent(TEXTURE_ENEMY))
         .addComponent(EnemyComponent())
         .addComponent(ColliderComponent(TEXTURE_ENEMY))
-        .addComponent(HealthComponent(50, STANCE_ENEMY, 8, 30))
+        .addComponent(HealthComponent(100, STANCE_ENEMY, 8, 30))
     )
 engine = Shrimp8(
     screen=Screen(driver=SimulatorRenderer(128, 64, MONO_HLSB, screen)),
