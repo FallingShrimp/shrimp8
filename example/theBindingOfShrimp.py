@@ -164,10 +164,11 @@ onEnemyDie = EventSubscriber()
 
 @onEnemyDie.subscribe
 async def _(enemy: Node, killer: Node):
-    global atk, atkSpeed, speed, multiShot
+    global atk, atkSpeed, speed, multiShot, level
     if engine.scene and len([*engine.scene.getNodesInGroup("enemy")]) == 0:
+        level += 1
         reward = random.randint(0, 3)
-        rewardText = "No reward..."
+        rewardText = ""
         if reward == 0:
             atk += 3
             rewardText = "damage +3"
@@ -180,7 +181,7 @@ async def _(enemy: Node, killer: Node):
         elif reward == 3:
             multiShot += 0.2
             rewardText = "multi shot +0.2"
-        rogueText.text = rewardText
+        rogueText.text = f"LEVEL-{level}\n{rewardText}"
         await asyncio.sleep(3)
         rogueText.text = ""
         spawn(1)
@@ -190,6 +191,7 @@ atk = 0
 atkSpeed = 0
 speed = 0
 multiShot = 1
+level = 0
 
 world = Node()
 player = (
@@ -234,7 +236,7 @@ def spawn(count: int):
             .addComponent(SpriteComponent(TEXTURE_ENEMY))
             .addComponent(EnemyComponent())
             .addComponent(colli)
-            .addComponent(HealthComponent(40, STANCE_ENEMY, 8, 30))
+            .addComponent(HealthComponent(40 + 20 * level, STANCE_ENEMY, 8, 30))
         )
 
         @colli.onCollide.subscribe
