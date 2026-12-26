@@ -13,12 +13,105 @@ except ImportError:
     FrameBuffer: type["F"] = FB  # type: ignore
 try:
     from collections.abc import Callable, Generator
-    from typing import Any
+    from typing import Any, Self
 except ImportError:
     pass
 
-import math
-from typing import Self
+from math import atan2, cos, radians, sin, sqrt
+
+
+class Transform:
+    @staticmethod
+    def matMul(a, b):
+        return [
+            [sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)]
+            for i in range(3)
+        ]
+
+    @staticmethod
+    def matInv(m):
+        det = (
+            m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+        )
+        if det == 0:
+            raise (
+                ValueError(
+                    "Singular matrix",
+                )
+            )
+        inv = 1.0 / det
+        return [
+            [
+                (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv,
+                -(m[0][1] * m[2][2] - m[0][2] * m[2][1]) * inv,
+                (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
+            ],
+            [
+                -(m[1][0] * m[2][2] - m[1][2] * m[2][0]) * inv,
+                (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
+                -(m[0][0] * m[1][2] - m[0][2] * m[1][0]) * inv,
+            ],
+            [
+                (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv,
+                -(m[0][0] * m[2][1] - m[0][1] * m[2][0]) * inv,
+                (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
+            ],
+        ]
+
+    @staticmethod
+    def matIdentity():
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+    @staticmethod
+    def translate(tx, ty):
+        return [[1.0, 0.0, float(tx)], [0.0, 1.0, float(ty)], [0.0, 0.0, 1.0]]
+
+    @staticmethod
+    def rotate(deg):
+        a = radians(deg)
+        c, s = cos(a), sin(a)
+        return [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
+
+    @staticmethod
+    def scale(sx, sy):
+        return [[float(sx), 0.0, 0.0], [0.0, float(sy), 0.0], [0.0, 0.0, 1.0]]
+
+    @staticmethod
+    def rotateAround(deg, cx, cy):
+        T1 = Transform.translate(cx, cy)
+        R = Transform.rotate(deg)
+        T2 = Transform.translate(-cx, -cy)
+        return Transform.matMul(T1, Transform.matMul(R, T2))
+
+    @staticmethod
+    def compose(M, T):
+        return Transform.matMul(M, T)
+
+    @staticmethod
+    def invRigid(M):
+        c, s = M[0][0], M[1][0]
+        tx, ty = M[0][2], M[1][2]
+        return [[c, s, -(c * tx + s * ty)], [-s, c, (s * tx - c * ty)], [0.0, 0.0, 1.0]]
+
+    @staticmethod
+    def transformGrid(grid, M, fastInv=False):
+        h = len(grid)
+        w = len(grid[0])
+        minV = Transform.invRigid(M) if fastInv else Transform.matInv(M)
+        out = [[0] * w for _ in range(h)]
+        a00, a01, a02 = minV[0]
+        a10, a11, a12 = minV[1]
+        for y in range(h):
+            for x in range(w):
+                sx = a00 * x + a01 * y + a02
+                sy = a10 * x + a11 * y + a12
+                ix = int(sx + 0.5) if sx >= 0 else int(sx - 0.5)
+                iy = int(sy + 0.5) if sy >= 0 else int(sy - 0.5)
+                if 0 <= ix < w and 0 <= iy < h:
+                    out[y][x] = grid[iy][ix]
+        return out
 
 
 class Vec2:
@@ -60,10 +153,10 @@ class Vec2:
         return Vec2(-self.x, -self.y)
 
     def __abs__(self) -> float:
-        return math.sqrt(self.x**2 + self.y**2)
+        return sqrt(self.x**2 + self.y**2)
 
     def __len__(self) -> int:
-        return round(math.sqrt(self.x**2 + self.y**2))
+        return round(sqrt(self.x**2 + self.y**2))
 
     def __iadd__(self, other: "Vec2") -> Self:
         self.x += other.x
@@ -114,7 +207,7 @@ class Vec2:
         return self.x * other.y - self.y * other.x
 
     def length(self) -> float:
-        return math.sqrt(self.x * self.x + self.y * self.y)
+        return sqrt(self.x * self.x + self.y * self.y)
 
     def normalized(self) -> "Vec2":
         m = self.length()
@@ -129,14 +222,14 @@ class Vec2:
         return Vec2(self.x / m * length, self.y / m * length)
 
     def rotated(self, radians: float) -> "Vec2":
-        cos, sin = math.cos(radians), math.sin(radians)
-        return Vec2(self.x * cos - self.y * sin, self.x * sin + self.y * cos)
+        c, s = cos(radians), sin(radians)
+        return Vec2(self.x * c - self.y * s, self.x * s + self.y * c)
 
     def distance(self, other: "Vec2") -> float:
         return (self - other).length()
 
     def angle(self) -> float:
-        return math.atan2(self.y, self.x)
+        return atan2(self.y, self.x)
 
     def __repr__(self) -> str:
         return f"({self.x}, {self.y})"

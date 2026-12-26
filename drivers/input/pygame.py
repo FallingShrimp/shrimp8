@@ -24,7 +24,6 @@ class SimulatorInput(InputDriver):
         for action, type, key, e in self.triggers:
             for event in data[0]:
                 event: Event
-                print(event)
                 if event.type == pygame.QUIT:
                     input.shrimp.running = False
                     break
