@@ -20,7 +20,7 @@ try:
 except ImportError:
     pass
 
-from math import atan2, ceil, cos, floor, sin, sqrt
+from math import atan2, ceil, cos, floor, pi, sin, sqrt
 
 Matrix2 = list[list[int]]
 DrawCall = tuple["BaseTexture", "Vec2"]
@@ -148,6 +148,17 @@ def uuid():
 
 def isCoroutine(obj):
     return type(obj).__name__ == "coroutine"
+
+
+def rotateTo(current: float, target: float, step: float) -> float:
+    difference = (target - current + pi) % (2 * pi) - pi
+    if abs(difference) <= step:
+        return target
+    if difference > 0:
+        return current + step
+    if difference < 0:
+        return current - step
+    return current
 
 
 class MatrixUtil:
@@ -534,6 +545,7 @@ class Node:
         self.onRemoveChild = EventSubscriber()
         self.tickMode = TICKMODE_INHERIT
         self.prepared = False
+        self.freed = False
         self.components: list[BaseComponent] = []
         self.position = Vec2(0, 0)
         self.rotation: float = 0.0
@@ -624,9 +636,20 @@ class Node:
         return self
 
     def free(self):
+        if self.freed:
+            return
         parent = self.getParent()
         if parent is not None:
             parent.disconnect(self)
+        self.freed = True
+
+    def assertIsValid(self):
+        if self.freed:
+            raise (
+                ValueError(
+                    "The node is already freed.",
+                )
+            )
 
     def seekTree(self) -> "SceneTree|None":
         if isinstance(self.parent, SceneTree):

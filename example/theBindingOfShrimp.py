@@ -26,6 +26,7 @@ from shrimp8 import (
     SpriteComponent,
     TextTexture,
     Vec2,
+    rotateTo,
 )
 
 pygame.init()
@@ -67,7 +68,7 @@ class PlayerComponent(BaseComponent):
                 .addComponent(
                     InitComponent(
                         position=player.position,
-                        rotation=rot + random.uniform(-1, 1) * radians(5),
+                        rotation=rot + random.uniform(-1, 1) * radians(offset),
                         scale=Vec2(1, 1),
                     )
                 )
@@ -97,10 +98,24 @@ class DropletComponent(BaseComponent):
         self.launcher = launcher
         self.dmg = dmg
         self.penetrate = 0
+        self.target: Node | None = None
+        self.lifeClock = ClockFlag(3)
+        if engine.scene:
+            enemies = [*engine.scene.getNodesInGroup("enemy")]
+            if len(enemies) > 0:
+                self.target = random.choice(enemies)  # type: ignore
 
     def tick(self, delta: float):
         self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 50
         if abs(self.node.position.x) > 100 or abs(self.node.position.y) > 100:
+            self.node.free()
+        if isinstance(self.target, Node) and not self.target.freed:
+            self.node.rotation = rotateTo(
+                self.node.rotation,
+                (self.target.position - self.node.position).angle(),
+                radians(trace) * delta,
+            )
+        if self.lifeClock.flag():
             self.node.free()
 
 
@@ -164,10 +179,10 @@ onEnemyDie = EventSubscriber()
 
 @onEnemyDie.subscribe
 async def _(enemy: Node, killer: Node):
-    global atk, atkSpeed, speed, multiShot, level
+    global atk, atkSpeed, speed, multiShot, trace, level, offset
     if engine.scene and len([*engine.scene.getNodesInGroup("enemy")]) == 0:
         level += 1
-        reward = random.randint(0, 3)
+        reward = random.randint(0, 4)
         rewardText = ""
         if reward == 0:
             atk += 3
@@ -180,7 +195,11 @@ async def _(enemy: Node, killer: Node):
             rewardText = "move speed +5"
         elif reward == 3:
             multiShot += 0.2
+            offset += 1
             rewardText = "multi shot +0.2"
+        elif reward == 4:
+            trace += 10
+            rewardText = "trace +10"
         rogueText.text = f"LEVEL-{level}\n{rewardText}"
         await asyncio.sleep(3)
         rogueText.text = ""
@@ -190,7 +209,9 @@ async def _(enemy: Node, killer: Node):
 atk = 0
 atkSpeed = 0
 speed = 0
+offset = 5
 multiShot = 1
+trace = 0
 level = 0
 
 world = Node()
