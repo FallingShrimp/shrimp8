@@ -298,6 +298,12 @@ enemySize = TEXTURE_ENEMY.getSize()
 minEnemyDistance = max(enemySize.x, enemySize.y) + 1
 
 
+async def gameover():
+    rogueText.text = "GAME OVER"
+    await engine.onTick.wait()
+    engine.pause()
+
+
 def spawn(count: int):
     spawnPositions: list[Vec2] = []
     while len(spawnPositions) < count:
@@ -336,6 +342,8 @@ def spawn(count: int):
                 and targetHp.stance == STANCE_PLAYER
             ):
                 targetHp.current -= 10
+                if targetHp.current <= 0:
+                    asyncio.create_task(gameover())
 
 
 spawn(1)
@@ -371,12 +379,24 @@ engine = Shrimp8(
                     eventType=pygame.KEYDOWN,
                     data=0,
                 ),
+                trigger(
+                    action="exit",
+                    emitType=EMITTYPE_SIGNAL,
+                    key=pygame.K_ESCAPE,
+                    eventType=pygame.KEYDOWN,
+                ),
             ]
         ),
-        actions=["mu", "md", "ml", "mr", "atk", "choose"],
+        actions=["mu", "md", "ml", "mr", "atk", "choose", "exit"],
     ),
     scene=SceneTree(world),
 )
+
+
+@engine.input.onPress.subscribe
+def _(act, *data):
+    if act == "exit":
+        engine.stop()
 
 
 @engine.onFrameHead.subscribe

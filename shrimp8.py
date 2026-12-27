@@ -1147,6 +1147,7 @@ class Shrimp8:
         self.input = input
         self.running = False
         self.paused = True
+        self.onTick = EventSubscriber()
         self.onFrameHead = EventSubscriber()
         self.lastFrameTick = 0
         self.frameIndex = 0
@@ -1168,13 +1169,20 @@ class Shrimp8:
             drawDelta: float = diff(self.lastFrameTick, stamp()) / 1000000
             await asyncio.sleep(max(0, 1.0 / self.screen.tickRate - drawDelta))
             self.onFrameHead.emit(self, self.screen.driver.getFrameHead())
+            delta: float = diff(self.lastFrameTick, stamp()) / 1000000
             if not self.paused:
-                delta: float = diff(self.lastFrameTick, stamp()) / 1000000
                 self.tick(delta)
                 if self.scene is not None:
                     self.scene.timeElapsed += delta
                 self.lastFrameTick = stamp()
             self.frameIndex += 1
+            self.onTick.emit(delta)
+
+    def stop(self):
+        self.running = False
+
+    def pause(self):
+        self.paused = True
 
     def tick(self, delta: float):
         if self.scene is None:
@@ -1183,43 +1191,44 @@ class Shrimp8:
 
     def redraw(self):
         self.screen.driver.fill(0)
-        if self.scene is None or self.scene.camera is None:
-            return
-        camPos, camRot, camScale = self.scene.camera.getGlobalTransform()
-        flip = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]
-        view = Transform.matMul(
-            Transform.translate(
-                self.screen.screenSize.x / 2,
-                self.screen.screenSize.y / 2,
-            ),
-            Transform.matMul(
-                flip,
-                Transform.matMul(
-                    Transform.scale(camScale.x, camScale.y),
-                    Transform.matMul(
-                        Transform.rotate(-camRot),
-                        Transform.translate(-camPos.x, -camPos.y),
-                    ),
+        if self.running:
+            if self.scene is None or self.scene.camera is None:
+                return
+            camPos, camRot, camScale = self.scene.camera.getGlobalTransform()
+            flip = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]
+            view = Transform.matMul(
+                Transform.translate(
+                    self.screen.screenSize.x / 2,
+                    self.screen.screenSize.y / 2,
                 ),
-            ),
-        )
-        for node in self.scene.root.walk(True):
-            pos, rot, scale = node.getGlobalTransform()
-            world = Transform.trs(pos, rot, scale)
-            for drawCall in node.render(self.screen):
-                if drawCall is None:
-                    continue
-                texture, origin = drawCall
-                M = Transform.matMul(
-                    view,
+                Transform.matMul(
+                    flip,
                     Transform.matMul(
-                        world,
+                        Transform.scale(camScale.x, camScale.y),
                         Transform.matMul(
-                            flip,
-                            Transform.translate(-origin.x, -origin.y),
+                            Transform.rotate(-camRot),
+                            Transform.translate(-camPos.x, -camPos.y),
                         ),
                     ),
-                )
-                matrix, offset = Transform.transformGrid(texture.points(), M)
-                self.screen.drawTexture(Vec2(*offset), MatrixTexture(matrix))
+                ),
+            )
+            for node in self.scene.root.walk(True):
+                pos, rot, scale = node.getGlobalTransform()
+                world = Transform.trs(pos, rot, scale)
+                for drawCall in node.render(self.screen):
+                    if drawCall is None:
+                        continue
+                    texture, origin = drawCall
+                    M = Transform.matMul(
+                        view,
+                        Transform.matMul(
+                            world,
+                            Transform.matMul(
+                                flip,
+                                Transform.translate(-origin.x, -origin.y),
+                            ),
+                        ),
+                    )
+                    matrix, offset = Transform.transformGrid(texture.points(), M)
+                    self.screen.drawTexture(Vec2(*offset), MatrixTexture(matrix))
         self.screen.driver.redraw()
