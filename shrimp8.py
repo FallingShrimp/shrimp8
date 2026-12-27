@@ -363,8 +363,10 @@ class Transform:
         sy = Vec2(M[0][1], M[1][1]).length()
         if sx != 0:
             angle = atan2(M[1][0] / sx, M[0][0] / sx)
-        else:
+        elif sy != 0:
             angle = atan2(M[1][1] / sy, -M[0][1] / sy)
+        else:
+            angle = 0.0
         return pos, angle, Vec2(sx, sy)
 
     @staticmethod
@@ -1000,7 +1002,6 @@ class AnimatorComponent(BaseComponent):
                 )
             )
         frame = anim.sample(tick)
-        print(frame)
         for obj, pair in frame.items():
             for key, value in pair.items():
                 parts = key.split(".")
@@ -1127,7 +1128,18 @@ class ColliderComponent(BaseComponent):
         if sourceWidth == 0 or targetWidth == 0:
             return None
         sourceMatrix = ColliderComponent.makeWorldMatrix(source.node)
-        targetMatrix = Transform.matInv(ColliderComponent.makeWorldMatrix(target.node))
+        targetMatrix = ColliderComponent.makeWorldMatrix(target.node)
+        sourceDet = (
+            sourceMatrix[0][0] * sourceMatrix[1][1]
+            - sourceMatrix[0][1] * sourceMatrix[1][0]
+        )
+        targetDet = (
+            targetMatrix[0][0] * targetMatrix[1][1]
+            - targetMatrix[0][1] * targetMatrix[1][0]
+        )
+        if sourceDet == 0 or targetDet == 0:
+            return None
+        targetMatrix = Transform.matInv(targetMatrix)
         mask = [[0] * sourceWidth for idx in range(sourceHeight)]
         hit = False
         for rowIndex in range(sourceHeight):
@@ -1461,6 +1473,9 @@ class Shrimp8:
             if self.scene is None or self.scene.camera is None:
                 return
             camPos, camRot, camScale = self.scene.camera.getGlobalTransform()
+            if camScale.x == 0 or camScale.y == 0:
+                self.screen.driver.redraw()
+                return
             flip = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]
             view = Transform.matMul(
                 Transform.translate(
@@ -1480,6 +1495,8 @@ class Shrimp8:
             )
             for node in self.scene.root.walk(True):
                 pos, rot, scale = node.getGlobalTransform()
+                if scale.x == 0 or scale.y == 0:
+                    continue
                 world = Transform.trs(pos, rot, scale)
                 for drawCall in node.render(self.screen):
                     if drawCall is None:
