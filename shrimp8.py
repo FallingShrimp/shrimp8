@@ -455,11 +455,26 @@ class EventSubscriber:
         self.clients.append(cb)
         return self
 
+    def unsubscribe(self, cb):
+        if cb in self.clients:
+            self.clients.remove(cb)
+
     def emit(self, *data):
         for sub in self.clients:
             result = sub(*data)
             if isCoroutine(result):
                 asyncio.create_task(result)
+
+    async def wait(self):
+        fu = asyncio.get_running_loop().create_future()
+
+        def cb(*data):
+            if not fu.done():
+                fu.set_result(data)
+
+        self.subscribe(cb)
+        fu.add_done_callback(lambda _: self.unsubscribe(cb))
+        return await fu
 
 
 class BaseTexture:
@@ -507,15 +522,13 @@ class TextTexture(BaseTexture):
         aligner: tuple[float, float] = ALIGN_LEFT,
         charlib: dict[str, Matrix2] | None = None,
         charSize: tuple[int, int] = (8, 8),
-        gap: int = 1,
     ) -> None:
         cw, ch = charSize
         self.text = text
         self.aligner = aligner
         self.charlib = charlib or CHARLIB
         self.charSize = (cw, ch)
-        self.gap = gap
-        self.FILLCHAR = MatrixUtil.rectangle(cw - 2 * self.gap, ch - 2 * self.gap, 1)
+        self.FILLCHAR = MatrixUtil.rectangle(cw - 2, ch - 2, 1)
 
     def getLines(self) -> list[str]:
         return self.text.split("\n")
@@ -540,10 +553,21 @@ class TextTexture(BaseTexture):
                 ):
                     result = MatrixUtil.modify(result, x + cursorX, y + cursorY, color)
                 cursorX += charW
-                cursorX += 1
             cursorY += charH
-            cursorY += 1
         return result
+
+
+class RectTexture(BaseTexture):
+    def __init__(self, w: int, h: int) -> None:
+        self.w = w
+        self.h = h
+
+    def points(self) -> list[list[int]]:
+        return [
+            [1 for _ in range(self.w)],
+            *([1, *(0 for _ in range(self.w - 2)), 1] for _ in range(self.h - 2)),
+            [1 for _ in range(self.w)],
+        ]
 
 
 class BaseComponent:
@@ -575,6 +599,7 @@ class Node:
         self.position = Vec2(0, 0)
         self.rotation: float = 0.0
         self.scale = Vec2(1, 1)
+        self.visible = True
 
         @self.onAddChild.subscribe
         def _(child, _):
@@ -634,6 +659,12 @@ class Node:
             M = Transform.matMul(local, M)
             node = node.parent
         return Transform.decompose(M)
+
+    def isVisible(self) -> bool:
+        if isinstance(self.parent, Node):
+            return self.visible and self.parent.isVisible()
+        else:
+            return self.visible
 
     def addComponent(self, component: "BaseComponent"):
         component.node = self
@@ -726,6 +757,8 @@ class Node:
                 c.tick(delta)
 
     def render(self, screen: "Screen"):
+        if not self.isVisible():
+            return
         for c in self.components:
             txt = c.draw(screen)
             yield from txt
@@ -762,33 +795,36 @@ class CameraComponent(BaseComponent):
 
 
 class InitComponent(BaseComponent):
-    def __init__(self, position: Vec2, rotation: float, scale: Vec2) -> None:
+    def __init__(
+        self,
+        position: Vec2 | None = None,
+        scale: Vec2 | None = None,
+        rotation: float = 0,
+        visible: bool = True,
+    ) -> None:
         super().__init__()
-        self.pos = Vec2(position.x, position.y)
+        self.pos = Vec2(position.x, position.y) if position is not None else Vec2.zero()
         self.rot = rotation
-        self.scl = Vec2(scale.x, scale.y)
+        self.scl = Vec2(scale.x, scale.y) if scale is not None else Vec2(1, 1)
+        self.visible = visible
 
     def prepare(self):
         self.node.position = self.pos
         self.node.rotation = self.rot
         self.node.scale = self.scl
+        self.node.visible = self.visible
 
 
 class ColliderComponent(BaseComponent):
     class Collision:
-        # 碰撞的节点
         node: Node
-        # 上面的那个节点的ColliderComponent
         component: "ColliderComponent"
-        # 相交区域，尺寸与这个节点的shape相同，内容这个节点的shape的蒙版，与上面的node相交的区域为1，未相交为0
         overlapped: MatrixTexture
 
     def __init__(self, shape: BaseTexture, physical: bool = True) -> None:
         super().__init__()
-        self.shape = shape  # 有体积的区域，有体积为1，无体积为0
-        # 是否会阻碍其他ColliderComponent的运动，是否会阻碍自身节点的运动（这个ColliderComponent是一个区域还是一个实体？）
+        self.shape = shape
         self.physical = physical
-        # 当碰撞发生时 emit(Collision)
         self.onCollide = EventSubscriber()
         self.activeCollisions: list[ColliderComponent] = []
 
@@ -1025,13 +1061,16 @@ class Screen:
 class InputAction:
     def __init__(self) -> None:
         self.pressed = False
-        self.data: tuple[Any, ...] = ()  # type: ignore
+        self.data = None
         self.onPress = EventSubscriber()
         self.onRelease = EventSubscriber()
 
 
+ParseResult = tuple[bool, "Any"]
+
+
 class InputDriver:
-    def parse(self, input: "Input", *data) -> dict[str, tuple[bool, tuple | None]]:
+    def parse(self, input: "Input", *data) -> dict[str, ParseResult]:
         return {}
 
 
@@ -1049,15 +1088,14 @@ class Input:
     def call(self, shrimp: "Shrimp8", *data):
         self.shrimp: Shrimp8 = shrimp
         for action, (pressed, extra) in self.driver.parse(self, *data).items():
-            extra = extra or ()
             self.actions[action].data = extra
             self.actions[action].pressed = pressed
             if pressed:
-                self.actions[action].onPress.emit(*extra)
-                self.onPress.emit(action, *extra)
+                self.actions[action].onPress.emit(extra)
+                self.onPress.emit(action, extra)
             else:
-                self.actions[action].onRelease.emit(*extra)
-                self.onRelease.emit(action, *extra)
+                self.actions[action].onRelease.emit(extra)
+                self.onRelease.emit(action, extra)
 
     def getVector(self, up: str, down: str, left: str, right: str):
         return Vec2(

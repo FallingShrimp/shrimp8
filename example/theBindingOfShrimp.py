@@ -7,9 +7,21 @@ import random
 from math import floor, pi, radians
 
 import pygame
-from textures import TEXTURE_DROPLET, TEXTURE_ENEMY, TEXTURE_PLAYER, ProgressBarTexture
+from textures import (
+    TEXTURE_DROPLET,
+    TEXTURE_ENEMY,
+    TEXTURE_FLOWER,
+    TEXTURE_GRASS,
+    TEXTURE_PLAYER,
+    ProgressBarTexture,
+)
 
-from drivers.input.pygame import TYPE_STATE, SimulatorInput, trigger
+from drivers.input.pygame import (
+    EMITTYPE_SIGNAL,
+    EMITTYPE_STATE,
+    SimulatorInput,
+    trigger,
+)
 from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
 from shrimp8 import (
     BaseComponent,
@@ -20,6 +32,7 @@ from shrimp8 import (
     InitComponent,
     Input,
     Node,
+    RectTexture,
     SceneTree,
     Screen,
     Shrimp8,
@@ -49,7 +62,11 @@ class PlayerComponent(BaseComponent):
         if texture is None:
             return
         if len(direct) > 0:
-            texture.rotation = direct.angle()
+            texture.rotation = rotateTo(
+                texture.rotation,
+                direct.angle(),
+                step=20 * delta,
+            )
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
             count = floor(multiShot) + int(
                 random.random() < multiShot - floor(multiShot)
@@ -88,7 +105,7 @@ class PlayerComponent(BaseComponent):
                         collision.node.free()
                         onEnemyDie.emit(collision.node, self.node)
                     droplet.penetrate -= 1
-                    if droplet.penetrate <= 0:
+                    if droplet.penetrate < 0:
                         droplet.node.free()
 
 
@@ -97,7 +114,7 @@ class DropletComponent(BaseComponent):
         super().__init__()
         self.launcher = launcher
         self.dmg = dmg
-        self.penetrate = 0
+        self.penetrate = penetrate
         self.target: Node | None = None
         self.lifeClock = ClockFlag(3)
         if engine.scene:
@@ -107,7 +124,7 @@ class DropletComponent(BaseComponent):
 
     def tick(self, delta: float):
         self.node.position += Vec2.fromAngle(self.node.rotation) * delta * 50
-        if abs(self.node.position.x) > 100 or abs(self.node.position.y) > 100:
+        if self.node.position.distance(player.position) > 100:
             self.node.free()
         if isinstance(self.target, Node) and not self.target.freed:
             self.node.rotation = rotateTo(
@@ -145,7 +162,6 @@ class HealthComponent(BaseComponent):
 
     def prepare(self):
         self.hp = ProgressBarTexture(1, self.width)
-        self.txt = TextTexture(str(self.current))
         self.node.addChild(
             Node()
             .addComponent(
@@ -156,22 +172,11 @@ class HealthComponent(BaseComponent):
                 )
             )
             .addComponent(SpriteComponent(self.hp))
-            .addChild(
-                Node()
-                .addComponent(
-                    InitComponent(
-                        position=Vec2(0, 7),
-                        rotation=0,
-                        scale=Vec2(1, 1),
-                    )
-                )
-                .addComponent(SpriteComponent(self.txt))
-            )
         )
 
     def tick(self, delta: float):
+        self.hp.width = self.width
         self.hp.progress = self.current / self.max
-        self.txt.text = f"{self.current:.0f}"
 
 
 onEnemyDie = EventSubscriber()
@@ -179,29 +184,63 @@ onEnemyDie = EventSubscriber()
 
 @onEnemyDie.subscribe
 async def _(enemy: Node, killer: Node):
-    global atk, atkSpeed, speed, multiShot, trace, level, offset
+    global atk, atkSpeed, speed, multiShot, trace, level, offset, penetrate
     if engine.scene and len([*engine.scene.getNodesInGroup("enemy")]) == 0:
         level += 1
-        reward = random.randint(0, 4)
-        rewardText = ""
-        if reward == 0:
-            atk += 3
-            rewardText = "damage +3"
-        elif reward == 1:
-            atkSpeed += 0.1
-            rewardText = "atk speed +10%"
-        elif reward == 2:
-            speed += 5
-            rewardText = "move speed +5"
-        elif reward == 3:
-            multiShot += 0.2
+        rewardIndexes = []
+        while len(rewardIndexes) < 3:
+            i = random.randint(0, 6)
+            if i not in rewardIndexes:
+                rewardIndexes += [i]
+        rewardTexts = []
+        for rewardIndex in rewardIndexes:
+            rewardText = ""
+            if rewardIndex == 0:
+                rewardText = "damage +4"
+            elif rewardIndex == 1:
+                rewardText = "shot speed +15%"
+            elif rewardIndex == 2:
+                rewardText = "move speed +6"
+            elif rewardIndex == 3:
+                rewardText = "multi shot +3"
+            elif rewardIndex == 4:
+                rewardText = "trace +10/s"
+            elif rewardIndex == 5:
+                rewardText = "max hp +5"
+            elif rewardIndex == 6:
+                rewardText = "penetrate +1"
+            rewardTexts += [f"{rewardText}"]
+        rogueText.text = "\n".join(rewardTexts)
+        choiceIndex = 0
+        rogueBox.visible = True
+        rewardIndex = 0
+        while rogueBox.visible:
+            w, h = rogueText.getSize()
+            rogueRect.w = round(w)
+            rogueBox.position.y = h / 2 - choiceIndex * 8 - 4
+            cmd = (await engine.input.actions["choose"].onPress.wait())[0]
+            if cmd == 0:
+                rogueBox.visible = False
+                rewardIndex = rewardIndexes[choiceIndex]
+            else:
+                choiceIndex = (choiceIndex + cmd) % 3
+        if rewardIndex == 0:
+            atk += 4
+        elif rewardIndex == 1:
+            atkSpeed += 0.15
+        elif rewardIndex == 2:
+            speed += 6
+        elif rewardIndex == 3:
+            multiShot += 0.3
             offset += 1
-            rewardText = "multi shot +0.2"
-        elif reward == 4:
+        elif rewardIndex == 4:
             trace += 10
-            rewardText = "trace +10"
-        rogueText.text = f"LEVEL-{level}\n{rewardText}"
-        await asyncio.sleep(3)
+        elif rewardIndex == 5:
+            playerHp.max += 5
+            playerHp.current += 5
+        elif rewardIndex == 6:
+            penetrate += 1
+        # next
         rogueText.text = ""
         spawn(1)
 
@@ -212,21 +251,48 @@ speed = 0
 offset = 5
 multiShot = 1
 trace = 0
+penetrate = 0
 level = 0
 
+rogueText = TextTexture("", TextTexture.ALIGN_CENTER)
 world = Node()
+rogueRect = RectTexture(50, 8)
+rogueBox = (
+    Node()
+    .addComponent(InitComponent(visible=False))
+    .addComponent(SpriteComponent(rogueRect))
+)
+playerHp = HealthComponent(100, STANCE_PLAYER, 9)
 player = (
     Node()
     .addChild(Node("texture").addComponent(SpriteComponent(TEXTURE_PLAYER)))
     .addComponent(PlayerComponent())
-    .addComponent(HealthComponent(100, STANCE_PLAYER, 9))
+    .addComponent(playerHp)
     .addComponent(ColliderComponent(TEXTURE_PLAYER, False))
+    .addChild(
+        Node()
+        .addChild(Node("showTip").addComponent(SpriteComponent(rogueText)))
+        .addChild(rogueBox)
+        .addComponent(CameraComponent().setCurrent())
+    )
 )
-rogueText = TextTexture("")
-rogueTip = Node().addComponent(SpriteComponent(rogueText))
+
 world.addChild(player)
-world.addChild(Node().addComponent(CameraComponent().setCurrent()))
-world.addChild(rogueTip)
+for i in range(40):
+    world.addChild(
+        Node()
+        .addComponent(
+            InitComponent(
+                position=Vec2.fromAngle(random.random() * 2 * pi)
+                * random.uniform(0, 500),
+                rotation=0,
+                scale=Vec2(1, 1),
+            )
+        )
+        .addComponent(
+            SpriteComponent(texture=random.choice([TEXTURE_FLOWER, TEXTURE_GRASS]))  # type: ignore
+        )
+    )
 
 enemySize = TEXTURE_ENEMY.getSize()
 minEnemyDistance = max(enemySize.x, enemySize.y) + 1
@@ -235,7 +301,9 @@ minEnemyDistance = max(enemySize.x, enemySize.y) + 1
 def spawn(count: int):
     spawnPositions: list[Vec2] = []
     while len(spawnPositions) < count:
-        candidate = Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
+        candidate = (
+            player.position + Vec2.fromAngle(random.uniform(-1, 1) * 2 * pi) * 50
+        )
         valid = True
         for otherPosition in spawnPositions:
             if (candidate - otherPosition).length() < minEnemyDistance:
@@ -277,14 +345,35 @@ engine = Shrimp8(
     input=Input(
         driver=SimulatorInput(
             triggers=[
-                trigger(action="mu", type=TYPE_STATE, key=pygame.K_w),
-                trigger(action="md", type=TYPE_STATE, key=pygame.K_s),
-                trigger(action="ml", type=TYPE_STATE, key=pygame.K_a),
-                trigger(action="mr", type=TYPE_STATE, key=pygame.K_d),
-                trigger(action="atk", type=TYPE_STATE, key=pygame.K_SPACE),
+                trigger(action="mu", emitType=EMITTYPE_STATE, key=pygame.K_w),
+                trigger(action="md", emitType=EMITTYPE_STATE, key=pygame.K_s),
+                trigger(action="ml", emitType=EMITTYPE_STATE, key=pygame.K_a),
+                trigger(action="mr", emitType=EMITTYPE_STATE, key=pygame.K_d),
+                trigger(action="atk", emitType=EMITTYPE_STATE, key=pygame.K_SPACE),
+                trigger(
+                    action="choose",
+                    emitType=EMITTYPE_SIGNAL,
+                    key=pygame.K_s,
+                    eventType=pygame.KEYDOWN,
+                    data=1,
+                ),
+                trigger(
+                    action="choose",
+                    emitType=EMITTYPE_SIGNAL,
+                    key=pygame.K_w,
+                    eventType=pygame.KEYDOWN,
+                    data=-1,
+                ),
+                trigger(
+                    action="choose",
+                    emitType=EMITTYPE_SIGNAL,
+                    key=pygame.K_SPACE,
+                    eventType=pygame.KEYDOWN,
+                    data=0,
+                ),
             ]
         ),
-        actions=["mu", "md", "ml", "mr", "atk"],
+        actions=["mu", "md", "ml", "mr", "atk", "choose"],
     ),
     scene=SceneTree(world),
 )
