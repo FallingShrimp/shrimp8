@@ -497,27 +497,52 @@ class MatrixTexture(BaseTexture):
 
 
 class TextTexture(BaseTexture):
-    def __init__(self, text: str, charlib: dict[str, Matrix2] | None = None) -> None:
-        self.text = text
-        self.charlib = charlib or CHARLIB
+    ALIGN_LEFT = (0.0, 0.0)
+    ALIGN_CENTER = (0.5, 0.5)
+    ALIGN_RIGHT = (1.0, 1.0)
 
-    def getParagraph(self):
-        lines = self.text.split("\n")
+    def __init__(
+        self,
+        text: str,
+        aligner: tuple[float, float] = ALIGN_LEFT,
+        charlib: dict[str, Matrix2] | None = None,
+        charSize: tuple[int, int] = (8, 8),
+        gap: int = 1,
+    ) -> None:
+        cw, ch = charSize
+        self.text = text
+        self.aligner = aligner
+        self.charlib = charlib or CHARLIB
+        self.charSize = (cw, ch)
+        self.gap = gap
+        self.FILLCHAR = MatrixUtil.rectangle(cw - 2 * self.gap, ch - 2 * self.gap, 1)
+
+    def getLines(self) -> list[str]:
+        return self.text.split("\n")
+
+    def getRegion(self) -> tuple[int, int]:
+        lines = self.getLines()
         return (max(len(line) for line in lines), len(lines))
 
     def points(self) -> list[list[int]]:
-        w, h = self.getParagraph()
-        result = MatrixUtil.rectangle(w * 8, h * 8, 0)
-        FILLCHAR = MatrixUtil.rectangle(6, 6, 1)
-        cx, cy = (0, 0)
-        for char in self.text:
-            if char == "\n":
-                cx = 0
-                cy += 1
-            else:
-                for color, x, y in MatrixUtil.walk(self.charlib.get(char, FILLCHAR)):
-                    result = MatrixUtil.modify(result, x + cx * 8, y + cy * 8, color)
-                cx += 1
+        anchor, offset = self.aligner
+        regionW, regionH = self.getRegion()
+        charW, charH = self.charSize
+        rectW, rectH = regionW * charW, regionH * charH
+        cursorX, cursorY = (0, 0)
+        result = MatrixUtil.rectangle(rectW, rectH, 0)
+        for line in self.getLines():
+            lineW = len(line) * charW
+            cursorX = floor(rectW * anchor - lineW * offset)
+            for char in line:
+                for color, x, y in MatrixUtil.walk(
+                    self.charlib.get(char, self.FILLCHAR)
+                ):
+                    result = MatrixUtil.modify(result, x + cursorX, y + cursorY, color)
+                cursorX += charW
+                cursorX += 1
+            cursorY += charH
+            cursorY += 1
         return result
 
 

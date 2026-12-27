@@ -1,9 +1,9 @@
-import asyncio
 import os
-import random
 import sys
 
 sys.path.append(os.getcwd())
+import asyncio
+import random
 from math import floor, pi, radians
 
 import pygame
