@@ -871,8 +871,8 @@ class AnimatorComponent(BaseComponent):
     LOOPTYPE_HEADLOOP = 1
     LOOPTYPE_TAILLOOP = 2
 
-    TRACKTYPE_INTERPOLATION = 0
-    TRACKTYPE_DISCRETE = 1
+    class InvalidAnimator(Exception):
+        pass
 
     class Animation:
         class Track:
@@ -889,7 +889,7 @@ class AnimatorComponent(BaseComponent):
                 if len(points) < 1:
                     raise (
                         ValueError(
-                            "At least one point!",
+                            "At least one point",
                         )
                     )
                 self.obj = obj
@@ -907,7 +907,7 @@ class AnimatorComponent(BaseComponent):
                         AnimatorComponent.Animation.Track.createPoint(1, ev)
                     )
 
-            def sample(self, progress: float) -> float:
+            def sample(self, progress: float):
                 if progress > 1 or progress < 0:
                     raise (
                         ValueError(
@@ -950,7 +950,19 @@ class AnimatorComponent(BaseComponent):
             self.loopType = loopType or AnimatorComponent.LOOPTYPE_STOP
 
         def sample(self, tick: float):
-            progress = tick / self.duration
+            progress = 0
+            if self.loopType == AnimatorComponent.LOOPTYPE_STOP:
+                progress = tick / self.duration
+            elif self.loopType == AnimatorComponent.LOOPTYPE_HEADLOOP:
+                progress = tick - tick % self.duration
+            elif self.loopType == AnimatorComponent.LOOPTYPE_TAILLOOP:
+                pass
+            else:
+                raise (
+                    AnimatorComponent.InvalidAnimator(
+                        "Invalid loop type",
+                    )
+                )
             # ----------对象,         键,  各个轨道,    值,   权重
             pairs: dict[object, dict[str, list[tuple[float, float]]]] = {}
             for track in self.tracks:
@@ -978,14 +990,30 @@ class AnimatorComponent(BaseComponent):
         self.elapsed = 0
         self.timeScale = 1
         self.onAnimationFinished = EventSubscriber()
+        self.onAnimationLooped = EventSubscriber()
+        self.loopedTimes = 0
 
     def tick(self, delta: float):
         anim = self.getPlayingAnimation()
         if anim is None:
             return
         self.elapsed = diff(self.startTick, stamp()) * self.timeScale / 1000000
-        if self.elapsed > anim.duration:
-            return self.stop()
+        if anim.loopType == AnimatorComponent.LOOPTYPE_STOP:
+            if self.elapsed > anim.duration:
+                return self.stop()
+        elif (
+            anim.loopType == AnimatorComponent.LOOPTYPE_HEADLOOP
+            or anim.loopType == AnimatorComponent.LOOPTYPE_TAILLOOP
+        ):
+            if self.elapsed > anim.duration * self.loopedTimes:
+                self.loopedTimes += 1
+                self.onAnimationLooped.emit(anim, self.loopedTimes)
+        else:
+            raise (
+                AnimatorComponent.InvalidAnimator(
+                    "Invalid loop type",
+                )
+            )
         self.applyCurrent(self.elapsed)
 
     def getPlayingAnimation(self) -> Animation | None:
@@ -997,7 +1025,7 @@ class AnimatorComponent(BaseComponent):
         anim = self.getPlayingAnimation()
         if anim is None:
             raise (
-                EOFError(
+                AnimatorComponent.InvalidAnimator(
                     "Not playing animation",
                 )
             )
@@ -1018,6 +1046,7 @@ class AnimatorComponent(BaseComponent):
                     f"Animation not found '{anim}'",
                 )
             )
+        self.loopedTimes = 0
         self.playing = anim
         self.startTick = stamp()
         return await self.onAnimationFinished.wait()
