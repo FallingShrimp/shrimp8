@@ -20,7 +20,7 @@ try:
 except ImportError:
     pass
 
-from math import atan2, ceil, cos, floor, pi, sin, sqrt
+from math import acos, atan2, ceil, cos, floor, pi, sin, sqrt
 
 Matrix2 = list[list[int]]
 DrawCall = tuple["BaseTexture", "Vec2"]
@@ -176,6 +176,106 @@ class MatrixUtil:
         for y, line in enumerate(mat):
             for x, color in enumerate(line):
                 yield color, x, y
+
+
+class MathUtil:
+    @classmethod
+    def cbrt(cls, x):
+        if x >= 0:
+            return x ** (1.0 / 3.0)
+        return -((-x) ** (1.0 / 3.0))
+
+    @classmethod
+    def get2Roots(cls, a, b, c, d):
+        if abs(a) < 1e-12:
+            return cls.get3Roots(b, c, d)
+        p = b / a
+        q = c / a
+        r = d / a
+        P = q - p * p / 3.0
+        Q = r - p * q / 3.0 + 2.0 * p * p * p / 27.0
+        disc = Q * Q / 4.0 + P * P * P / 27.0
+        roots = []
+        if abs(P) < 1e-12 and abs(Q) < 1e-12:
+            roots = [-p / 3.0]
+        elif disc > 1e-12:
+            sqrt_disc = sqrt(disc)
+            u = cls.cbrt(-Q / 2.0 + sqrt_disc)
+            v = cls.cbrt(-Q / 2.0 - sqrt_disc)
+            roots = [u + v - p / 3.0]
+        elif disc < -1e-12:
+            m = 2.0 * sqrt(-P / 3.0)
+            arg = max(-1.0, min(1.0, 3.0 * Q / (P * m)))
+            theta = acos(arg) / 3.0
+            for k in range(3):
+                roots.append(m * cos(theta - 2.0 * pi * k / 3.0) - p / 3.0)
+        else:
+            u = cls.cbrt(-Q / 2.0)
+            roots = [2.0 * u - p / 3.0, -u - p / 3.0]
+        return roots
+
+    @classmethod
+    def get3Roots(cls, a, b, c):
+        if abs(a) < 1e-12:
+            if abs(b) < 1e-12:
+                return []
+            return [-c / b]
+        disc = b * b - 4.0 * a * c
+        if disc < 0:
+            return []
+        sq = sqrt(disc)
+        return [(-b + sq) / (2.0 * a), (-b - sq) / (2.0 * a)]
+
+    @classmethod
+    def sample3(
+        cls,
+        p1: "Vec2",
+        p2: "Vec2",
+        c1: "Vec2",
+        c2: "Vec2",
+        p: float,
+        eps=1e-9,
+    ) -> "Vec2":
+        d = p1.x
+        c = 3.0 * c1.x
+        b = 3.0 * c2.x
+        a = p2.x - p1.x - 3.0 * c1.x - 3.0 * c2.x
+        ts = cls.get2Roots(a, b, c, d - p)
+        best = None
+        for t in ts:
+            if -eps <= t <= 1.0 + eps:
+                t = min(max(t, 0.0), 1.0)
+                mt = 1.0 - t
+                y = (
+                    p1.y
+                    + 3.0 * c1.y * t * mt * mt
+                    + 3.0 * c2.y * t * t * mt
+                    + (p2.y - p1.y - 3.0 * c1.y - 3.0 * c2.y) * t * t * t
+                )
+                if best is None or y < best.y:
+                    best = Vec2(p, y)
+        if best is None:
+            raise (
+                ValueError(
+                    "Unable to resolve curve",
+                )
+            )
+        return best
+
+    @classmethod
+    def average(cls, valuesAndWeights: list[tuple[float, float]]):
+        totalWeight = 0
+        totalSum = 0
+        for value, weight in valuesAndWeights:
+            totalSum += value * weight
+            totalWeight += weight
+        if totalWeight == 0:
+            raise (
+                ValueError(
+                    "Invalid weight",
+                )
+            )
+        return totalSum / totalWeight
 
 
 class Transform:
@@ -570,20 +670,6 @@ class RectTexture(BaseTexture):
         ]
 
 
-class BaseComponent:
-    def __init__(self) -> None:
-        self.node = Node()
-
-    def prepare(self):
-        pass
-
-    def tick(self, delta: float):
-        pass
-
-    def draw(self, screen: "Screen") -> "Generator[DrawCall|None]":
-        yield
-
-
 class Node:
     def __init__(self, name: str | None = None, group: list[str] | None = None) -> None:
         self.name: str = name or uuid()
@@ -619,7 +705,7 @@ class Node:
                     return child
         return None
 
-    def findComponent(self, type: type) -> BaseComponent | None:
+    def findComponent(self, type: type) -> "BaseComponent | None":
         for c in self.components:
             if isinstance(c, type):
                 return c
@@ -762,6 +848,182 @@ class Node:
         for c in self.components:
             txt = c.draw(screen)
             yield from txt
+
+
+class BaseComponent:
+    def __init__(self) -> None:
+        self.node = Node()
+
+    def prepare(self):
+        pass
+
+    def tick(self, delta: float):
+        pass
+
+    def draw(self, screen: "Screen") -> "Generator[DrawCall|None]":
+        yield
+
+
+class AnimatorComponent(BaseComponent):
+    LOOPTYPE_STOP = 0
+    LOOPTYPE_HEADLOOP = 1
+    LOOPTYPE_TAILLOOP = 2
+
+    class Animation:
+        class Track:
+            # ------------进度,  值,    入杆,  出杆
+            Point = tuple[float, float, Vec2, Vec2]
+
+            def __init__(
+                self,
+                obj: object,
+                attrKey: str,
+                points: list[Point],
+                blendWeight: float = 1,
+            ) -> None:
+                if len(points) < 1:
+                    raise (
+                        ValueError(
+                            "At least one point!",
+                        )
+                    )
+                self.obj = obj
+                self.attrKey = attrKey
+                self.points = sorted(points, key=lambda x: x[0])
+                self.weight = blendWeight
+                ft, fv, _, _ = self.points[0]
+                if ft > 0:
+                    self.points.insert(
+                        0, AnimatorComponent.Animation.Track.createPoint(0, fv)
+                    )
+                et, ev, _, _ = self.points[-1]
+                if et < 1:
+                    self.points.append(
+                        AnimatorComponent.Animation.Track.createPoint(1, ev)
+                    )
+
+            def sample(self, progress: float) -> float:
+                if progress > 1 or progress < 0:
+                    raise (
+                        ValueError(
+                            "Must sample within 0.0~1.0",
+                        )
+                    )
+                region = -1
+                while self.points[region][0] < progress:
+                    region += 1
+                (lt, lv, _, lcout), (rt, rv, rcin, _) = (
+                    self.points[region],
+                    self.points[region + 1],
+                )
+                return MathUtil.sample3(
+                    Vec2(lt, lv),
+                    Vec2(rt, rv),
+                    lcout,
+                    rcin,
+                    progress,
+                ).y
+
+            @staticmethod
+            def createPoint(
+                p: float = 0,
+                v: float = 0,
+                cin: Vec2 | None = None,
+                cout: Vec2 | None = None,
+            ) -> Point:
+                return (p, v, cin or Vec2.zero(), cout or Vec2.zero())
+
+        def __init__(
+            self,
+            duration: float,
+            tracks: list[Track],
+            loopType: int | None = None,
+        ) -> None:
+            self.duration = duration
+            self.tracks = tracks
+            self.loopType = loopType or AnimatorComponent.LOOPTYPE_STOP
+
+        def sample(self, tick: float):
+            progress = tick / self.duration
+            # ----------对象,         键,  各个轨道,    值,   权重
+            pairs: dict[object, dict[str, list[tuple[float, float]]]] = {}
+            for track in self.tracks:
+                if track.obj not in pairs:
+                    pairs[track.obj] = {}
+                if track.attrKey not in pairs[track.obj]:
+                    pairs[track.obj][track.attrKey] = []
+                pairs[track.obj][track.attrKey].append(
+                    (track.sample(progress), track.weight)
+                )
+                # -------对象,         键,   值
+            result: dict[object, dict[str, float]] = {}
+            for obj, pair in pairs.items():
+                value: dict[str, float] = {}
+                for key in pair:
+                    value[key] = MathUtil.average(pair[key])
+                result[obj] = value
+            return result
+
+    def __init__(self, animations: dict[str, Animation]) -> None:
+        super().__init__()
+        self.animations = animations
+        self.playing: str | None = None
+        self.startTick = 0
+        self.elapsed = 0
+        self.timeScale = 1
+        self.onAnimationFinished = EventSubscriber()
+
+    def tick(self, delta: float):
+        anim = self.getPlayingAnimation()
+        if anim is None:
+            return
+        self.elapsed = diff(self.startTick, stamp()) * self.timeScale / 1000000
+        if self.elapsed > anim.duration:
+            return self.stop()
+        self.applyCurrent(self.elapsed)
+
+    def getPlayingAnimation(self) -> Animation | None:
+        if self.playing is None:
+            return None
+        return self.animations[self.playing]
+
+    def applyCurrent(self, tick: float):
+        anim = self.getPlayingAnimation()
+        if anim is None:
+            raise (
+                EOFError(
+                    "Not playing animation",
+                )
+            )
+        frame = anim.sample(tick)
+        print(frame)
+        for obj, pair in frame.items():
+            for key, value in pair.items():
+                parts = key.split(".")
+                ir = obj
+                while len(parts) > 1:
+                    ir = getattr(ir, parts.pop(0))
+                setattr(ir, parts[0], value)
+        return frame
+
+    async def play(self, anim: str):
+        if anim not in self.animations:
+            raise (
+                ValueError(
+                    f"Animation not found '{anim}'",
+                )
+            )
+        self.playing = anim
+        self.startTick = stamp()
+        return await self.onAnimationFinished.wait()
+
+    def stop(self):
+        anim = self.getPlayingAnimation()
+        if anim is None:
+            return
+        self.applyCurrent(anim.duration)
+        self.onAnimationFinished.emit(anim)
+        self.playing = None
 
 
 class SpriteComponent(BaseComponent):

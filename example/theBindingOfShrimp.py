@@ -24,6 +24,7 @@ from drivers.input.pygame import (
 )
 from drivers.renderer.simulator import MONO_HLSB, SimulatorRenderer
 from shrimp8 import (
+    AnimatorComponent,
     BaseComponent,
     CameraComponent,
     ClockFlag,
@@ -53,6 +54,7 @@ STANCE_ENEMY = 1
 class PlayerComponent(BaseComponent):
     def prepare(self):
         self.attackClock = ClockFlag(0.5)
+        self.targetDirection = 0
 
     def tick(self, delta: float):
         self.attackClock.timeScale = 1.0 + atkSpeed
@@ -62,11 +64,12 @@ class PlayerComponent(BaseComponent):
         if texture is None:
             return
         if len(direct) > 0:
-            texture.rotation = rotateTo(
-                texture.rotation,
-                direct.angle(),
-                step=20 * delta,
-            )
+            self.targetDirection = direct.angle()
+        texture.rotation = rotateTo(
+            texture.rotation,
+            self.targetDirection,
+            step=20 * delta,
+        )
         if engine.input.actions["atk"].pressed and self.attackClock.flag():
             count = floor(multiShot) + int(
                 random.random() < multiShot - floor(multiShot)
@@ -100,7 +103,9 @@ class PlayerComponent(BaseComponent):
                     isinstance(targetHp, HealthComponent)
                     and targetHp.stance != launcherHp.stance
                 ):
-                    targetHp.current -= droplet.dmg * random.uniform(0.8, 1.2)
+                    dmg = droplet.dmg * random.uniform(0.8, 1.2)
+                    damageLabel(dmg, droplet.node.position)
+                    targetHp.current -= dmg
                     if targetHp.current <= 0:
                         collision.node.free()
                         onEnemyDie.emit(collision.node, self.node)
@@ -262,6 +267,37 @@ rogueBox = (
     .addComponent(InitComponent(visible=False))
     .addComponent(SpriteComponent(rogueRect))
 )
+
+
+def damageLabel(dmg: float, pos: Vec2):
+    result = Node().addComponent(InitComponent(position=pos))
+    text = Node().addComponent(SpriteComponent(TextTexture(f"{dmg:.0f}")))
+    animator = AnimatorComponent(
+        {
+            "show": AnimatorComponent.Animation(
+                1,
+                [
+                    AnimatorComponent.Animation.Track(
+                        text,
+                        "position.y",
+                        [
+                            (0, 0, Vec2.zero(), Vec2.zero()),
+                            (20, 0.5, Vec2.zero(), Vec2.zero()),
+                            (0, 0, Vec2.zero(), Vec2.zero()),
+                        ],
+                    ),
+                ],
+                AnimatorComponent.LOOPTYPE_STOP,
+            )
+        }
+    )
+    text.addComponent(animator)
+    result.addChild(text)
+    asyncio.create_task(animator.play("show"))
+    world.addChild(result)
+    return result, animator
+
+
 playerHp = HealthComponent(100, STANCE_PLAYER, 9)
 player = (
     Node()
