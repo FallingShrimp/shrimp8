@@ -282,8 +282,16 @@ def damageLabel(dmg: float, pos: Vec2):
                         "position.y",
                         [
                             (0, 0, Vec2.zero(), Vec2.zero()),
-                            (20, 0.5, Vec2.zero(), Vec2.zero()),
-                            (0, 0, Vec2.zero(), Vec2.zero()),
+                            (0.3, 20, Vec2.zero(), Vec2.zero()),
+                            (0.7, 20, Vec2.zero(), Vec2.zero()),
+                        ],
+                    ),
+                    AnimatorComponent.Animation.Track(
+                        text,
+                        "scale.x",
+                        [
+                            (0.7, 1, Vec2.zero(), Vec2.zero()),
+                            (1, 0, Vec2.zero(), Vec2.zero()),
                         ],
                     ),
                 ],

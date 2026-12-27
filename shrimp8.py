@@ -869,6 +869,9 @@ class AnimatorComponent(BaseComponent):
     LOOPTYPE_HEADLOOP = 1
     LOOPTYPE_TAILLOOP = 2
 
+    TRACKTYPE_INTERPOLATION = 0
+    TRACKTYPE_DISCRETE = 1
+
     class Animation:
         class Track:
             # ------------进度,  值,    入杆,  出杆
@@ -906,12 +909,13 @@ class AnimatorComponent(BaseComponent):
                 if progress > 1 or progress < 0:
                     raise (
                         ValueError(
-                            "Must sample within 0.0~1.0",
+                            f"Must sample within 0~1, got {progress}",
                         )
                     )
-                region = -1
+                region = 0
                 while self.points[region][0] < progress:
                     region += 1
+                region -= 1
                 (lt, lv, _, lcout), (rt, rv, rcin, _) = (
                     self.points[region],
                     self.points[region + 1],
